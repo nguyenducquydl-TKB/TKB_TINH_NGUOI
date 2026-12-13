@@ -1,0 +1,22 @@
+@page "/luot-tim/{Id:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Tkb.Data
+@using Tkb.Web.Security
+@inject CommandSearch Search
+@inject AuthenticationStateProvider Authentication
+<SiteHeader/><main class="quick-app"><h1>Lượt tìm đã gửi</h1>
+@if(data!=null && command!=null){<SearchReview @key="Id" Data="data" Command="command" ResumeId="Id"/>}
+else{<p role="status">@message</p>}
+<a href="/go-dat">Về bàn làm việc</a></main>
+@code{
+    [Parameter]public Guid Id{get;set;}
+    NormalizedData? data;ConfirmedCommand? command;string message="Đang tải lượt tìm…";
+    protected override async Task OnParametersSetAsync(){
+        var target=Id;data=null;command=null;
+        try{
+            var current=await Search.ForResume((await Authentication.GetAuthenticationStateAsync()).User,target);
+            if(Id==target){data=current.Data;command=current.Command;}
+        }catch(Exception){if(Id==target)message="Lượt tìm đã hết hiệu lực hoặc tài khoản hiện tại không có quyền xem.";}
+    }
+}

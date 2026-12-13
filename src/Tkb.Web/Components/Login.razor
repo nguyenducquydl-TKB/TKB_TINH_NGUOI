@@ -1,0 +1,11 @@
+@inject Tkb.Security.SimpleAccessOptions AccessOptions
+@page "/login"
+@attribute [AllowAnonymous]
+<div class="login-tools"><a href="/">Trang chủ</a><ThemeToggle/></div>
+<main class="school-login">
+ <div class="school-login-head"><BrandMark Full="false" Variant="a"/></div>
+ <section class="school-login-form">
+  <h1>Đăng nhập vào bàn làm việc</h1>
+  <p>Dùng Gmail đã được trường cấp quyền để mở thời khóa biểu và ghi nguyện vọng đổi tiết.</p>
+@if(Error!=null){<div class="notice-card warning" role="alert"><b>Đăng nhập chưa hoàn tất</b><p>@(Error=="access"?"Hãy chọn đúng Gmail đã được cấp quyền. Nếu đây là lần đầu sử dụng, hãy nhờ quản trị viên thêm Gmail của bạn.":"Thử đăng nhập lại. Nếu vẫn gặp lỗi, hãy gửi mã bên dưới cho quản trị viên.")</p><small>@Code</small></div>}<form method="post" action="/auth/google"><AntiforgeryToken/><button class="btn primary google-button" type="submit">Tiếp tục bằng Google →</button></form><p class="privacy-note">Giáo viên cần được quản trị viên thêm Gmail trước khi đăng nhập.</p><p><a href="@($"mailto:{AccessOptions.OwnerEmail}?subject=Xin%20cap%20quyen%20TKB%20Tinh%20Nguoi")">Gửi Gmail xin cấp quyền cho quản trị viên</a></p><a href="/huong-dan">Xem hướng dẫn sử dụng</a></section></main>
+@code{[SupplyParameterFromQuery(Name="error")]public string? Error{get;set;}string Code=>Error switch{"issuer"=>"AUTH-ISSUER-01","access"=>"AUTH-ACCESS-01",_=>"AUTH-OIDC-01"};}

@@ -1,0 +1,36 @@
+@using Tkb.Web.Security
+@using Tkb.Engine
+<section class="quick-card workflow-steps" aria-labelledby="steps-heading">
+<h2 id="steps-heading">Thực hiện GỠ/ĐẶT</h2>
+<p>Đã làm @Value.Cursor / @Value.TotalSteps bước · Giữ tạm @Value.Holding.Length tiết · revision @Value.Revision</p>
+<p>Nhấp hoặc Enter/Space trên hàng: xanh lam “Đã chọn” chỉ ghi nhớ đã xem, không xác nhận đã làm trên SKTB. Chọn hàng để xem trước. Chỉ nút “Thực hiện bước này” thay đổi bản nháp. Các bước cùng nhóm phải GỠ rồi ĐẶT đủ tiết.</p>
+<div class="quick-actions workflow-sticky-actions"><button class="btn primary" disabled="@(!CanExecute)" data-workflow-action="execute" @onclick="Execute" aria-describedby="step-disabled">@(Busy?"Đang xử lý…":"Thực hiện bước này")</button><button class="btn" disabled="@(Busy||RequiresSync||!Value.CanUndo)" data-workflow-action="undo" @onclick="Undo" aria-describedby="undo-disabled">Hoàn tác bước cuối</button><button class="btn" disabled="@Busy" data-workflow-action="refresh" @onclick="Refresh">Đồng bộ bản nháp</button></div>
+<p id="step-disabled">@(RequiresSync?"Cần đồng bộ lại sau khi mất kết nối/lỗi thao tác.":Selected==null?"Chọn bước kế tiếp để thực hiện.":!Value.CanExecute?"Bản nháp chưa cho phép thực hiện thêm. Xem trạng thái và lý do bên dưới.":Selected.Number!=Value.Cursor+1?"Chỉ thực hiện bước kế tiếp theo thứ tự.":"Đang chọn đúng bước kế tiếp; máy chủ sẽ kiểm tra nguồn, phụ thuộc và revision.")</p>
+<p id="undo-disabled">@(Value.CanUndo?"Chỉ hoàn tác bước vừa làm cuối cùng; không xóa nhật ký.":"Chỉ hoàn tác bản nháp còn được sửa và đã có bước thực hiện.")</p>
+@if(Selected is {} chosen){<aside class="workflow-preview" aria-live="polite"><strong>Đang chọn bước @chosen.Number · @chosen.Action</strong><p>@chosen.TeacherName (@chosen.TeacherId) · @chosen.ClassId · @chosen.SubjectId · @chosen.LessonId</p><p>Nguồn: @Time(chosen.From) → Đích: @Time(chosen.To) · Nhóm @chosen.TransactionId</p>@if(chosen.Reason!=""){<p>@chosen.Reason</p>}</aside>}
+<div class="quick-scroll workflow-table" tabindex="0" aria-label="Danh sách bước, cuộn trong bảng"><table><thead><tr><th>Chọn / bước</th><th>Nhóm / thao tác</th><th>Mã tiết</th><th>Giáo viên</th><th>Lớp / môn</th><th>Nguồn → đích</th><th>Tiền nhiệm</th><th>Trạng thái</th></tr></thead><tbody>
+@foreach(var step in Value.Steps.Skip(page*100).Take(100)){
+<tr tabindex="0" data-review-key="@($"step:{step.StepId}")" data-step-id="@step.StepId" data-step-number="@step.Number" class="@RowClass(step)" @onclick="()=>Select(step.StepId)" aria-selected="@(SelectedId==step.StepId)" @key="step.StepId"><th><button class="btn step-select" @onclick="()=>Select(step.StepId)" @onclick:stopPropagation="true" aria-pressed="@(SelectedId==step.StepId)">Chọn bước @step.Number</button><small>@step.StepId</small><small data-review-label>Chưa đánh dấu xem</small></th><td>@step.TransactionId<br/><strong>@step.Action</strong></td><td>@step.LessonId</td><td>@step.TeacherName<br/>@step.TeacherId</td><td>@step.ClassId / @step.SubjectId</td><td>@Time(step.From) → @Time(step.To)</td><td>@(step.Number==1?"Bắt đầu":$"Bước {step.Number-1}")<details><summary>Mã điều kiện</summary>@string.Join(", ",step.Prerequisites)</details></td><td><span>@Status(step)</span>@if(step.Reason!=""){<small>@step.Reason</small>}</td></tr>
+}</tbody></table></div>
+@if(Value.TotalSteps>100){<div class="quick-actions"><button class="btn" disabled="@(page==0)" @onclick="()=>page--">100 bước trước</button><span>Trang @(page+1) / @((Value.TotalSteps+99)/100)</span><button class="btn" disabled="@((page+1)*100>=Value.TotalSteps)" @onclick="()=>page++">100 bước tiếp</button></div>}
+<details open="@(Value.Holding.Length>0)"><summary>Vùng giữ tạm · @Value.Holding.Length tiết chưa đặt</summary>@if(Value.Holding.Length==0){<p>Không có tiết đang giữ tạm.</p>}else{<ul>@foreach(var l in Value.Holding){<li>@l.LessonId · @l.TeacherId · @l.ClassId / @l.SubjectId · nguồn @Time(new(l.Day,l.Session,l.Period))</li>}</ul><p>Đây là bản nháp thiếu tiết có kiểm soát, chưa được gửi duyệt.</p>}</details>
+</section>
+@code{
+ [Parameter,EditorRequired]public WorkflowView Value{get;set;}=default!;
+ [Parameter]public Guid? SelectedId{get;set;}
+ [Parameter]public EventCallback<Guid?> SelectedIdChanged{get;set;}
+ [Parameter]public bool Busy{get;set;}
+ [Parameter]public Guid? ProcessingId{get;set;}
+ [Parameter]public bool RequiresSync{get;set;}
+ [Parameter]public EventCallback Execute{get;set;}
+ [Parameter]public EventCallback Undo{get;set;}
+ [Parameter]public EventCallback Refresh{get;set;}
+ WorkflowStep? Selected=>Value.Steps.FirstOrDefault(s=>s.StepId==SelectedId);
+ bool CanExecute=>!Busy&&!RequiresSync&&Value.CanExecute&&Selected?.Number==Value.Cursor+1;
+ int page;
+ Task Select(Guid id)=>Busy?Task.CompletedTask:SelectedIdChanged.InvokeAsync(id);
+ string RowClass(WorkflowStep s)=>(s.State=="DONE"?"step-done ":"")+(SelectedId==s.StepId?"step-selected":"");
+ string Status(WorkflowStep s)=>Busy&&s.StepId==ProcessingId?"… Đang xử lý":s.State=="DONE"?"✓ Đã làm":SelectedId==s.StepId?"● Đang chọn · "+Label(s.State):Label(s.State);
+ static string Label(string s)=>s switch{"DONE"=>"✓ Đã làm","UNDONE"=>"↶ Đã hoàn tác","BLOCKED"=>"⊘ Bị chặn",_=>"○ Chưa làm"};
+ static string Time(Slot? s)=>s==null?"Vùng giữ tạm":$"Thứ {s.Day} {(s.Session=="AM"?"sáng":"chiều")} tiết {s.Period}";
+}

@@ -1,0 +1,21 @@
+@page "/huong-dan"
+@attribute [AllowAnonymous]
+@inject Tkb.Security.SimpleAccessOptions AccessOptions
+<SiteHeader/>
+<main class="guide-page"><h1>Hướng dẫn đổi tiết dạy</h1>
+<section class="quick-card"><h2>Dành cho giáo viên</h2>
+<ol class="guide-list">
+ <li><h3>Chọn giáo viên</h3><p>Trên bàn làm việc, gõ tên hoặc mã rồi chọn đúng người. Nếu có hai giáo viên trùng tên, đối chiếu mã bên dưới tên. Bảng bên cạnh hiển thị lịch và các buổi dạy của người đang chọn trong tuần.</p></li>
+ <li><h3>Chọn mẫu nguyện vọng</h3><p>Bấm một mẫu cạnh lịch tuần. Với mẫu rảnh một tiết, bấm tiết đang dạy trên lịch. Chọn thứ, buổi hoặc mức ưu tiên theo mẫu.</p></li>
+ <li><h3>Kiểm tra và xác nhận</h3><p>Bấm <strong>Kiểm tra yêu cầu</strong> để xem tên giáo viên, tuần và điều kiện ngay dưới lịch. Nếu cần xét nhiều người cùng lúc, dùng <strong>Thêm vào danh sách</strong> trước khi chọn người tiếp theo. Đọc lại, đánh dấu đã kiểm tra rồi bấm <strong>Xác nhận yêu cầu</strong>.</p></li>
+ <li><h3>Tìm hướng dời tiết</h3><p>Bấm <strong>Tìm phương án</strong>. Ở mục <strong>Gợi ý đổi tiết</strong> dưới lịch, một lớp sẽ có danh sách môn, giáo viên, tiết cũ và tiết mới. Phương án liên quan nhiều lớp sẽ hiện thứ tự gỡ và đặt. Chọn phương án để xem ảnh hưởng đến đồng nghiệp.</p></li>
+ <li><h3>Chỉnh trong phần mềm xếp lịch</h3><p>Người phụ trách thực hiện theo hướng dẫn trong phần mềm của trường. Có thể lưu đề xuất để xem lại tại <strong>Phương án đã lưu</strong>.</p></li>
+</ol><a class="btn primary" href="/go-dat">Mở thời khóa biểu</a></section>
+<details class="quick-card"><summary>Quản trị viên nhập lịch và cấp Gmail</summary>
+<p>Mở Bàn làm việc, bấm <strong>Chọn tệp Excel</strong> ở đầu trang và chọn tệp .xlsx trên máy. Kiểm tra tên tệp, hai bảng, tuần và số giáo viên, lớp, tiết trong phần xem trước. Với mẫu của trường, tiết chiều 6–10 bên lớp tương ứng tiết chiều 1–5 bên giáo viên. TD-QP lấy tên môn cụ thể từ bảng giáo viên. Nếu hai bảng ghi khác ngày, mở các ô nguồn và chọn ngày trường đã xác minh. Đánh dấu hai ô xác nhận và bấm <strong>Nhập TKB và kiểm tra</strong>. Nếu ứng dụng chỉ ra lỗi, đối chiếu bảng và ô được nêu, lưu tệp Excel rồi chọn lại.</p>
+<p>Mở <strong>Xác nhận quy tắc của trường</strong> nếu có yêu cầu. Dùng <strong>Cấp quyền Gmail</strong> để thêm giáo viên. Giáo viên đăng nhập sẽ thấy lịch đã nhập và có thể lập nguyện vọng. </p>
+</details>
+<details class="quick-card"><summary>Gửi báo lỗi cho quản trị viên</summary>
+<p>Ghi thao tác vừa thực hiện, kết quả mong đợi và mã lỗi nếu có. Bạn có thể gửi trực tiếp cho quản trị viên qua <a href="@($"mailto:{AccessOptions.OwnerEmail}?subject=Bao%20loi%20TKB%20Tinh%20Nguoi")">@AccessOptions.OwnerEmail</a>. Chỉ gửi dữ liệu của giáo viên khi đã được phép.</p></details>
+
+</main>

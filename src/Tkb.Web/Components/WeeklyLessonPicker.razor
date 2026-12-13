@@ -1,0 +1,74 @@
+@using Tkb.Data
+@if (entries.Length == 0) {
+    <p>Giáo viên này chưa có tiết trong thời khóa biểu hiện tại.</p>
+} else {
+    <div class="lesson-picker">
+        @if (weeks.Length > 1 && ActiveWeek==0) {
+            <label>Tuần<select @bind="week" @bind:after="WeekChanged" disabled="@Disabled">
+                @foreach (var w in weeks) { <option value="@w">Tuần @w</option> }
+            </select></label>
+        }
+        <div class="week-picker-grid quick-scroll" tabindex="0">
+            <table aria-label="@($"Chọn một tiết của {TeacherLabel} trong tuần {week}")">
+                <caption class="sr-only">Chọn tiết muốn đổi · Tuần @week</caption>
+                <thead><tr><th scope="col">Buổi · tiết</th>@foreach (var d in days) { <th scope="col">Thứ @d</th> }</tr></thead>
+                <tbody>
+                    @foreach (var row in periods) {
+                        <tr class="@(row.Period==1?"session-start":null)"><th scope="row"><span>@SessionName(row.Session)</span> @row.Period</th>
+                        @foreach (var d in days) {
+                            <td>@if(!cells.Contains((d,row.Session,row.Period))){<span class="desk-empty-slot" aria-label="Trống">—</span>}@foreach (var lesson in cells[(d,row.Session,row.Period)]) {
+                                <button type="button" class="slot-choice" data-tone="@ClassTone(lesson.ClassId)" aria-pressed="@(SelectedId==lesson.LessonId ? "true" : "false")"
+                                    disabled="@(Disabled || (lesson.Locked && !AllowLockedSelection))" aria-label="@SlotLabel(lesson)"
+                                    @onclick="()=>Select(lesson.LessonId)">
+                                    <strong>@ClassName(lesson.ClassId)</strong><small>@SubjectName(lesson.SubjectId)@(lesson.Locked ? " · Khóa" : "")</small>
+                                </button>
+                            }</td>
+                        }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <label class="week-picker-mobile">Tiết muốn đổi · Tuần @week
+            <select value="@SelectedId" @onchange="SelectMobile" disabled="@Disabled">
+                <option value="">Chọn thứ, buổi và tiết</option>
+                @foreach (var lesson in entries) { <option value="@lesson.LessonId" disabled="@(lesson.Locked && !AllowLockedSelection)">@SlotLabel(lesson)</option> }
+            </select>
+        </label>
+    </div>
+}
+@code {
+    [Parameter, EditorRequired] public NormalizedData Data { get; set; } = default!;
+    [Parameter, EditorRequired] public string TeacherId { get; set; } = "";
+    [Parameter] public int ActiveWeek {get;set;}
+    [Parameter] public string SelectedId { get; set; } = "";
+    [Parameter] public bool AllowLockedSelection { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<string> SelectedIdChanged { get; set; }
+    int week;
+    int[] weeks = [], days = [];
+    (string Session, int Period)[] periods = [];
+    NormalizedLesson[] entries = [], all = [];
+    ILookup<(int Day, string Session, int Period), NormalizedLesson> cells = Array.Empty<NormalizedLesson>().ToLookup(l=>(l.Day,l.Session,l.Period));
+    string TeacherLabel => Data.Teachers.FirstOrDefault(t=>t.Id==TeacherId)?.Name ?? TeacherId;
+    string ClassName(string id)=>Data.Classes.FirstOrDefault(c=>c.Id==id)?.Name??id;
+    string SubjectName(string id) => Data.Subjects.FirstOrDefault(s=>s.Id==id)?.Name ?? id;
+    static string SessionName(string session) => session == "AM" ? "Sáng" : "Chiều";
+    int ClassTone(string id)=>Array.FindIndex(Data.Classes,c=>c.Id==id)%5;
+    string SlotLabel(NormalizedLesson l) => $"Thứ {l.Day}, {SessionName(l.Session).ToLowerInvariant()} tiết {l.Period} · {ClassName(l.ClassId)} · {SubjectName(l.SubjectId)}{(l.Locked ? " · Đã khóa" : "")}";
+    protected override void OnParametersSet() {
+        all = Data.Lessons.Where(l=>l.TeacherId==TeacherId).ToArray();
+        weeks = all.Select(l=>l.Week).Distinct().Order().ToArray();
+        if (ActiveWeek>0) week=ActiveWeek; else if (!weeks.Contains(week)) week=weeks.FirstOrDefault();
+        Refresh();
+    }
+    void Refresh() {
+        entries = all.Where(l=>l.Week==week).OrderBy(l=>l.Day).ThenBy(l=>l.Session).ThenBy(l=>l.Period).ToArray();
+        days = Enumerable.Range(2,6).ToArray();
+        periods = Data.Lessons.Where(l=>l.Week==week).Select(l=>l.Session).Distinct().Order().SelectMany(s=>Enumerable.Range(1,5).Select(p=>(s,p))).ToArray();
+        cells = entries.ToLookup(l=>(l.Day,l.Session,l.Period));
+    }
+    async Task WeekChanged() { Refresh(); await Select(""); }
+    Task SelectMobile(ChangeEventArgs change) => Select(change.Value?.ToString() ?? "");
+    Task Select(string id) => Disabled ? Task.CompletedTask : SelectedIdChanged.InvokeAsync(id);
+}

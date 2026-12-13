@@ -1,0 +1,24 @@
+@page "/phien-ban"
+@attribute [Authorize(Policy="ReadPlans")]
+@rendermode InteractiveServer
+@using Tkb.Web.Security
+@using Tkb.Security
+@inject ContestOptions Options
+@inject CommandSearch Search
+@inject PlanWorkflow Workflow
+@inject AccessService Access
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
+<SiteHeader/><main class="quick-app workflow-app"><h1>@(Options.SuggestionsOnly?"Phương án đã lưu":"Phiên bản và phê duyệt")</h1><p role="status">@message</p><button class="btn" disabled="@busy" @onclick="Load">Đồng bộ danh sách</button>
+@if(latest is Guid existing && versions!=null){<p><a href="@($"/luot-tim/{existing}")">Mở lại lượt tìm gần nhất</a></p>}
+@if(versions!=null){<section class="quick-card"><h2>Bản nháp cần rà soát</h2>@if(drafts.Length==0){<p>Chưa có bản nháp thuộc phạm vi được xem. Tạo từ phương án đã qua kiểm định ở GỠ/ĐẶT.</p>}else{<div class="quick-scroll" tabindex="0"><table><thead><tr><th>Bản nháp</th><th>Trạng thái</th><th>Bước</th><th>Revision</th><th>Mở</th></tr></thead><tbody>@foreach(var d in drafts){<tr><th>@d.Id</th><td>@d.State</td><td>@d.Cursor / @d.TotalSteps</td><td>@d.Revision</td><td><a class="btn" href="@($"/ban-nhap/{d.Id}")">Xem bản nháp</a></td></tr>}</tbody></table></div>}</section>
+@if(!Options.SuggestionsOnly){<section class="quick-card"><h2>Lịch sử lịch đang dùng</h2><p>Phiên bản hiện hành: @(versions.CurrentVersionId?.ToString()??"Chưa áp dụng phiên bản nào") · head revision @versions.Revision</p>@if(versions.Versions.Length==0){<p>Nhập Excel hoặc tìm phương án chưa làm thay đổi lịch đang dùng. Chỉ áp dụng sau khi đủ duyệt.</p>}else{<div class="quick-scroll" tabindex="0"><table><thead><tr><th>Phiên bản</th><th>Loại</th><th>Thời gian UTC</th><th>Phạm vi hiệu lực</th><th>Nguồn gốc</th><th>Thao tác</th></tr></thead><tbody>@foreach(var v in versions.Versions){<tr><th>@v.Number @(v.Id==versions.CurrentVersionId?"· snapshot mới nhất":"")<small>@v.Id</small></th><td>@v.Kind</td><td>@v.At.ToUniversalTime().ToString("u")</td><td>@v.SchoolYearId · tuần @string.Join(", ",v.EffectiveWeeks)<br/>@string.Join(", ",v.EffectiveDates.Select(d=>d.Date.ToString("dd/MM/yyyy")))</td><td>Cha: @v.ParentVersionId<br/>Khôi phục từ: @v.RestoredFromVersionId</td><td>@if(scheduler&&v.Id!=versions.CurrentVersionId){<button class="btn" disabled="@busy" @onclick="()=>target=v.Id">Chọn để đề xuất khôi phục</button>}</td></tr>}</tbody></table></div>}
+@if(target!=null){<aside class="workflow-preview"><h3>Đề xuất khôi phục @target</h3><p>Tạo bản nháp mới; giữ các ràng buộc của bản chốt hiện hành và kiểm định lại. Phải thực hiện đủ bước rồi gửi BGH duyệt. Không thể vượt yêu cầu cứng đang có.</p><label>Lý do khôi phục<textarea @bind="reason" rows="3" maxlength="500"></textarea></label><button class="btn primary" disabled="@(busy||string.IsNullOrWhiteSpace(reason))" @onclick="Restore">Xác nhận yêu cầu, tạo bản nháp khôi phục</button></aside>}</section>}}
+</main>
+@code{
+ WorkflowSummary[] drafts=[];VersionHistory? versions;Guid? latest,target;bool busy,scheduler;string message="Đang tải…",reason="";
+ async Task<System.Security.Claims.ClaimsPrincipal> User()=>(await Authentication.GetAuthenticationStateAsync()).User;
+ protected override async Task OnInitializedAsync()=>await Load();
+ async Task Load(){if(busy)return;busy=true;try{var p=await User();scheduler=(await Access.Require(p,Permission.ReadPlans)).Role is SchoolRole.TKB_SCHEDULER or SchoolRole.FULL_OPERATOR;drafts=await Workflow.List(p);versions=await Workflow.Versions(p);latest=await Search.LatestAvailable(p);target=null;message="Danh sách đã đồng bộ từ server. Trạng thái có thể hết hiệu lực nếu dữ liệu/quyền thay đổi; mở bản nháp để kiểm tra.";}catch(Exception e){drafts=[];versions=null;message=e is AccessDeniedException?e.Message:"Không tải được danh sách. Đồng bộ lại trước khi tiếp tục.";}finally{busy=false;}}
+ async Task Restore(){if(busy||versions==null||target==null)return;busy=true;try{var v=await Workflow.Restore(await User(),target.Value,new(Guid.NewGuid(),versions.Revision,versions.DataRevision,reason));Navigation.NavigateTo($"/ban-nhap/{v.Id}");}catch(Exception e){message=e is WorkflowConflict or AccessDeniedException?e.Message:"Không tạo được bản nháp khôi phục. Đồng bộ lại danh sách.";target=null;}finally{busy=false;}}
+}

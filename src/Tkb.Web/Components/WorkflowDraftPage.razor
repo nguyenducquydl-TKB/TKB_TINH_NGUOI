@@ -1,0 +1,76 @@
+@page "/ban-nhap/{Id:guid}"
+@attribute [Authorize(Policy="ReadPlans")]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using Tkb.Web.Security
+@using Tkb.Security
+@using Tkb.Data
+@using Tkb.Engine
+@inject ContestOptions Options
+@inject PlanWorkflow Workflow
+@inject AuthenticationStateProvider Authentication
+@inject Microsoft.JSInterop.IJSRuntime JS
+<SiteHeader/><main class="quick-app workflow-app"><h1>@(Options.SuggestionsOnly?"Gợi ý đổi tiết đã lưu":"Bản nháp điều chỉnh")</h1><p role="status" aria-live="polite">@message</p>
+@if(value!=null){
+@if(Options.SuggestionsOnly){
+ <section class="quick-card"><h2>Phương án tuần @string.Join(", ",value.Weeks)</h2>
+ @if(value.BlockReasons.Length>0){<p role="status">@string.Join(" ",value.BlockReasons)</p>}
+ @if(requiresSync){<button class="btn" disabled="@busy" @onclick="Refresh">Tải lại phương án</button>}
+ @if(!requiresSync && value.State is not ("STALE" or "CANCELLED" or "ARCHIVED") && value.Validation.Valid){
+ <MoveDirections Steps="@(value.Steps.Select(s=>new PlanStep(s.Number,s.Action,s.LessonId,s.TeacherId,s.ClassId,s.SubjectId,s.From,s.To)).ToArray())"
+    Teachers="@(value.Steps.Select(s=>new DataEntity(s.TeacherId,s.TeacherName)).Distinct().ToArray())" Classes="value.Classes" Subjects="value.Subjects"/>
+ <FinalSchedulePreview @key="value.Validation.Binding.PlanHash" Report="value.Validation" Final="value.FinalPlacements" Steps="@(value.Steps.Select(s=>new PlanStep(s.Number,s.Action,s.LessonId,s.TeacherId,s.ClassId,s.SubjectId,s.From,s.To)).ToArray())" Teachers="value.Teachers" Classes="value.Classes" Subjects="value.Subjects"/>
+ }
+ @if(value.State is not ("APPLIED" or "ARCHIVED" or "STALE" or "CANCELLED")){
+ <button class="btn" disabled="@Blocked" @onclick='()=>Export("REVIEW")'>Xuất Excel đề xuất</button>}
+ @if(!requiresSync && value.State is not ("STALE" or "CANCELLED" or "ARCHIVED") && exportId!=null){<a href="@($"/api/workflow/drafts/{Id}/exports/{exportId}")">Tải tệp Excel đề xuất</a>}
+ </section>
+}else{
+@if(value.Demo){<p class="badge">DEMO · dữ liệu giả, không phải lịch vận hành của trường.</p>}
+<p><strong>@Label(value.State)</strong> · @value.PublicationState · Mã @value.Id · @(value.Origin=="ROLLBACK"?"Đề xuất khôi phục":"Đề xuất từ phương án đã kiểm định")</p>
+@if(value.BlockReasons.Length>0){<div class="workflow-warning" role="alert"><ul>@foreach(var r in value.BlockReasons){<li>@r</li>}</ul></div>}
+<div class="tabs"><button class="btn" aria-pressed="@(tab==0)" @onclick="()=>tab=0">GỠ/ĐẶT</button><button class="btn" aria-pressed="@(tab==1)" @onclick="()=>tab=1">Trước–sau &amp; kiểm định</button><button class="btn" aria-pressed="@(tab==2)" @onclick="()=>tab=2">Duyệt &amp; xuất</button><button class="btn" aria-pressed="@(tab==3)" @onclick="()=>tab=3">Nhật ký</button><a class="btn" href="/huong-dan">Hướng dẫn &amp; đối chiếu</a></div><div hidden="@(tab!=0)"><WorkflowSteps Value="value" @bind-SelectedId="selected" Busy="busy" ProcessingId="processing" RequiresSync="requiresSync" Execute="Execute" Undo="Undo" Refresh="Refresh"/>
+</div><div hidden="@(tab!=1)"><section class="quick-card"><h2>Kiểm định và tác động</h2>
+@if(value.Cursor<value.TotalSteps){<p class="workflow-warning">Đang thực hiện bản nháp: chưa kết luận yêu cầu đã đạt. Kết quả “sau” thuộc lịch cuối dự kiến, không phải lưới đang làm dở.</p>}
+@if(value.Validation.Independent is {} verification){<dl><dt>Cấu trúc lịch cuối</dt><dd>@verification.StructuralValidity</dd><dt>Yêu cầu lịch cuối</dt><dd>@verification.RequestSatisfaction</dd><dt>Bảo vệ đồng nghiệp</dt><dd>@verification.ColleagueProtection</dd></dl><ul>@foreach(var item in verification.Coverage){<li>@item.Dimension: @item.Status — @item.Detail</li>}</ul>}
+@if(value.Certificate is {} cert){<p class="hash-text">Chứng nhận máy chủ: @cert.Hash · năm học @cert.SchoolYearId · tuần @string.Join(", ",cert.Weeks)</p>}
+<DraftTimetablePair Value="value" SelectedId="selected"/>
+<p>Validator @value.Validation.Binding.ValidatorVersion · đúng tập tiết, phân công và yêu cầu cứng trong phạm vi đã chốt.</p><details><summary>Phạm vi và mã đối chiếu</summary><p class="hash-text">Dataset @value.Validation.Binding.DatasetVersion.DatasetId · revision @value.Validation.Binding.DatasetVersion.Revision<br/>Lệnh @value.Validation.Binding.CommandHash<br/>Phương án @value.Validation.Binding.PlanHash</p><ul>@foreach(var c in value.Validation.Coverage){<li>@c</li>}</ul></details>
+<h3>Yêu cầu đã chốt trước → sau</h3><div class="quick-scroll" tabindex="0"><table><thead><tr><th>GV</th><th>Diễn giải vận hành</th><th>Đơn vị vi phạm trước → sau</th></tr></thead><tbody>@foreach(var r in value.Requirements){<tr><th>@r.TeacherId</th><td>@r.Description</td><td>@r.Before → @r.After</td></tr>}</tbody></table></div>
+<h3>Tác động từng người</h3><div class="quick-scroll" tabindex="0"><table><thead><tr><th>GV</th><th>Tiết chuyển</th><th>Bất lợi trước → sau</th><th>Mong muốn mềm trước → sau</th><th>Tiết trống</th><th>Số buổi</th><th>Buổi lẻ</th><th>Nối trưa</th></tr></thead><tbody>@foreach(var t in value.Validation.Impacts){<tr><th>@t.TeacherId</th><td>@t.MovedLessons</td><td>@t.Before.Score → @t.After.Score</td><td>@t.SoftBefore → @t.SoftAfter</td><td>@t.Before.Gaps → @t.After.Gaps</td><td>@t.Before.TeachingSessions → @t.After.TeachingSessions</td><td>@t.Before.SingleSessions → @t.After.SingleSessions</td><td>@t.Before.LunchBridges → @t.After.LunchBridges</td></tr>}</tbody></table></div>
+<details><summary>Xem vị trí hiện tại trên bản nháp (@value.Placements.Length tiết đã đặt)</summary><div class="quick-scroll" tabindex="0"><table><thead><tr><th>Tiết</th><th>GV / lớp / môn</th><th>Thứ</th><th>Buổi</th><th>Tiết</th></tr></thead><tbody>@foreach(var l in value.Placements){<tr><td>@l.LessonId</td><td>@l.TeacherId / @l.ClassId / @l.SubjectId</td><td>@l.Day</td><td>@(l.Session=="AM"?"Sáng":"Chiều")</td><td>@l.Period</td></tr>}</tbody></table></div></details></section>
+</div><div hidden="@(tab!=2)"><section class="quick-card"><h2>Gửi duyệt và áp dụng</h2><label for="workflow-note">Lý do / ghi chú quyết định (bắt buộc khi gửi, duyệt, trả lại, áp dụng)</label><textarea id="workflow-note" @bind="reason" maxlength="500" rows="3" disabled="@busy"></textarea>
+<div class="quick-actions"><button class="btn primary" disabled="@(Blocked||!value.CanSubmit||!HasReason)" @onclick='()=>Act("SUBMIT")' aria-describedby="submit-reason">Gửi BGH duyệt</button>
+@if(value.CanDecide){<button class="btn primary" disabled="@(Blocked||!HasReason)" @onclick='()=>Act("APPROVE")'>Duyệt phương án</button><button class="btn" disabled="@(Blocked||!HasReason)" @onclick='()=>Act("RETURN")'>Trả lại có lý do</button>}
+@if(value.State=="APPROVED"){<button class="btn primary" disabled="@(Blocked||!value.CanApply||!HasReason)" @onclick='()=>Act("APPLY")' aria-describedby="apply-reason">Áp dụng thành phiên bản mới</button>}</div>
+@if(value.State is "DRAFT" or "RETURNED"){
+<div class="quick-actions"><button class="btn" disabled="@(Blocked||!HasReason||value.Cursor==0)" @onclick='()=>Act("RESET_GROUP")'>Bù toàn nhóm về đầu</button><button class="btn" disabled="@(Blocked||!HasReason)" @onclick='()=>Act("CANCEL")'>Hủy bản nháp</button></div><p>Bù nhóm phục hồi checkpoint ban đầu trong một giao dịch và giữ toàn bộ nhật ký.</p>}
+<p id="submit-reason">@(value.CanSubmit?"Đã làm đủ bước, hết vùng tạm; điền lý do để gửi duyệt.":"Chỉ người lập gửi duyệt khi đã làm đủ bước và bản nháp còn hiệu lực. BGH quyết định bằng quyền riêng.")</p><p id="apply-reason">Áp dụng là giao dịch nguyên tử, kiểm tra lại lịch gốc, dữ liệu, quyền và biên bản; tạo phiên bản mới.</p></section>
+<section class="quick-card"><h2>Xuất Excel đối chiếu</h2><div class="quick-actions"><button class="btn" disabled="@(Blocked||value.State is "APPLIED" or "ARCHIVED" or "STALE" or "CANCELLED")" aria-describedby="proposal-reason" @onclick='()=>Export("REVIEW")'>Xuất bản đề xuất</button><button class="btn" disabled="@(Blocked||!value.CanExportOfficial)" @onclick='()=>Export("OFFICIAL")' aria-describedby="export-reason">Xuất chính thức</button></div><p id="proposal-reason">Bản đề xuất dùng phương án đã kiểm định, chưa áp dụng. Bốn sheet TKB_GV/HS_TRUOC/SAU là lịch đủ tiết; TKB_NHAP/VUNG_TAM ghi trạng thái đang làm. Màu chụp tại lúc xuất; cần xuất lại để nhận trạng thái mới.</p><p id="export-reason">Xuất chính thức chỉ cho phiên bản đang dùng, đã duyệt, áp dụng và còn đủ điều kiện tại máy chủ. Bản nháp dở dang không phải lịch chính thức.</p>
+@if(!requiresSync && value.State is not ("STALE" or "CANCELLED" or "ARCHIVED") && exportId!=null){<p><a class="btn" href="@($"/api/workflow/drafts/{Id}/exports/{exportId}")">Tải tệp Excel vừa tạo</a></p>}</section>
+</div><div hidden="@(tab!=3)"><section class="quick-card"><h2>Nhật ký (@value.History.Length sự kiện gần nhất)</h2><div class="quick-scroll" tabindex="0"><table><thead><tr><th>Thời gian UTC</th><th>Người làm</th><th>Hành động</th><th>Revision</th><th>Bước</th><th>Lý do</th></tr></thead><tbody>@foreach(var e in value.History.Reverse()){<tr><td>@e.At.ToUniversalTime().ToString("u")</td><td>@e.ActorName</td><td>@e.Action</td><td>@e.BeforeRevision → @e.AfterRevision</td><td>@e.BeforeCursor → @e.AfterCursor</td><td>@e.Reason</td></tr>}</tbody></table></div><p>Toàn bộ bằng chứng lưu tại server; màn hình chỉ hiển thị 100 sự kiện gần nhất.</p></section></div>
+}
+}else{<button class="btn" @onclick="Refresh" disabled="@busy">Tải lại bản nháp</button>}
+</main>
+@code{
+ int tab;
+ [Parameter]public Guid Id{get;set;}
+ WorkflowView? value;Guid? selected,exportId,processing;bool busy,requiresSync=true;string message="Đang tải bản nháp từ máy chủ…",reason="";
+ Microsoft.JSInterop.DotNetObjectReference<WorkflowDraftPage>? reference;
+ bool Blocked=>busy||requiresSync;bool HasReason=>!string.IsNullOrWhiteSpace(reason);
+ async Task<System.Security.Claims.ClaimsPrincipal> User()=>(await Authentication.GetAuthenticationStateAsync()).User;
+ protected override async Task OnParametersSetAsync()=>await Refresh();
+ protected override async Task OnAfterRenderAsync(bool first){if(first){reference=Microsoft.JSInterop.DotNetObjectReference.Create(this);try{await JS.InvokeVoidAsync("tkbWorkflow.watch",reference);}catch(Microsoft.JSInterop.JSException){requiresSync=true;message="Chưa theo dõi được kết nối. Đồng bộ trước mỗi thao tác.";}}}
+ [Microsoft.JSInterop.JSInvokable]public Task ConnectionChanged(){requiresSync=true;message="Kết nối đã thay đổi. Đồng bộ bản nháp với máy chủ trước khi tiếp tục.";return InvokeAsync(StateHasChanged);}
+ async Task Refresh(){if(busy)return;busy=true;try{value=await Workflow.Get(await User(),Id);requiresSync=false;message="Đã đồng bộ bản nháp từ máy chủ.";if(selected==null&&value.Cursor<value.TotalSteps)selected=value.Steps[value.Cursor].StepId;}catch(Exception e){requiresSync=true;value=null;message=Error(e);}finally{busy=false;}}
+ async Task Act(string action,Guid? step=null){if(Blocked||value==null)return;busy=true;processing=step;long revision=value.Revision;try{
+  var fresh=await Workflow.Get(await User(),Id);if(fresh.Revision!=revision){value=fresh;message="Bản nháp đã đổi. Đã đồng bộ; chọn lại thao tác.";selected=null;return;}
+  await Workflow.Change(await User(),Id,action,new(Guid.NewGuid(),revision,step,reason));value=await Workflow.Get(await User(),Id);message="Máy chủ đã xác nhận thao tác.";selected=null;
+ }catch(Exception e){requiresSync=true;message=Error(e)+" Đồng bộ lại trước khi tiếp tục.";}finally{busy=false;processing=null;}}
+ Task Execute()=>Act("EXECUTE",selected);
+ Task Undo()=>value==null||value.Cursor==0?Task.CompletedTask:Act("UNDO",value.Steps[value.Cursor-1].StepId);
+ async Task Export(string kind){if(Blocked||value==null)return;busy=true;try{var r=await Workflow.Export(await User(),Id,new(Guid.NewGuid(),value.Revision,kind));exportId=r.ExportId;value=await Workflow.Get(await User(),Id);message="Đã tạo Excel, đọc lại bốn sheet và phát lại GỠ/ĐẶT ở cả góc nhìn GV/HS tại máy chủ.";}catch(Exception e){requiresSync=true;message=Error(e);}finally{busy=false;}}
+ static string Error(Exception e)=>e is AccessDeniedException or WorkflowConflict or InvalidDataException?e.Message:"Chưa nhận được xác nhận từ máy chủ. Không đánh dấu bước đã làm.";
+ static string Label(string s)=>s switch{"DRAFT"=>"Đang làm bản nháp","CANCELLED"=>"Đã hủy bản nháp","RETURNED"=>"BGH đã trả lại","SUBMITTED"=>"Chờ BGH duyệt","APPROVED"=>"Đã duyệt, chưa áp dụng","APPLIED"=>"Đã áp dụng thành phiên bản mới","ARCHIVED"=>"Bản lịch sử · kết quả cũ chỉ để rà soát","STALE"=>"Hết hiệu lực do nguồn/quyền đã đổi",_=>s};
+ public async ValueTask DisposeAsync(){if(reference==null)return;try{await JS.InvokeVoidAsync("tkbWorkflow.unwatch");}catch(Exception e)when(e is Microsoft.JSInterop.JSDisconnectedException or TaskCanceledException){}reference?.Dispose();}
+}

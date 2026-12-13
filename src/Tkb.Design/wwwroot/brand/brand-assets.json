@@ -1,0 +1,60 @@
+{
+  "status": "approved",
+  "approved": "a",
+  "previewDefault": "a",
+  "name": "TKB TÌNH NGƯỜI",
+  "source": "brand_source/logo-v7.png",
+  "sourceSha256": "ad8be4fd3ef38fecd1e325a20979c734ff2d85099c2da2f869a51a109c86ecf5",
+  "variants": {
+    "a": {
+      "light": {
+        "mark": "brand/official/a/logo-light.png",
+        "micro": "brand/official/a/logo-light.png",
+        "full": "brand/official/a/logo-light.png",
+        "16": "brand/official/a/logo-light.png",
+        "32": "brand/official/a/logo-light.png",
+        "48": "brand/official/a/logo-light.png",
+        "192": "brand/official/a/logo-light.png",
+        "512": "brand/official/a/logo-light.png",
+        "manifest": "brand/official/a/app-light.webmanifest"
+      },
+      "dark": {
+        "mark": "brand/official/a/logo-dark.png",
+        "micro": "brand/official/a/logo-dark.png",
+        "full": "brand/official/a/logo-dark.png",
+        "16": "brand/official/a/logo-dark.png",
+        "32": "brand/official/a/logo-dark.png",
+        "48": "brand/official/a/logo-dark.png",
+        "192": "brand/official/a/logo-dark.png",
+        "512": "brand/official/a/logo-dark.png",
+        "manifest": "brand/official/a/app-dark.webmanifest"
+      }
+    },
+    "b": {
+      "light": {
+        "mark": "brand/proposals/b/mark-light.svg",
+        "micro": "brand/proposals/b/micro-light.svg",
+        "full": "brand/proposals/b/full-light.svg",
+        "16": "brand/proposals/b/favicon-light-16.png",
+        "32": "brand/proposals/b/favicon-light-32.png",
+        "48": "brand/proposals/b/favicon-light-48.png",
+        "192": "brand/proposals/b/app-light-192.png",
+        "512": "brand/proposals/b/app-light-512.png",
+        "manifest": "brand/proposals/b/app-light.webmanifest"
+      },
+      "dark": {
+        "mark": "brand/proposals/b/mark-dark.svg",
+        "micro": "brand/proposals/b/micro-dark.svg",
+        "full": "brand/proposals/b/full-dark.svg",
+        "16": "brand/proposals/b/favicon-dark-16.png",
+        "32": "brand/proposals/b/favicon-dark-32.png",
+        "48": "brand/proposals/b/favicon-dark-48.png",
+        "192": "brand/proposals/b/app-dark-192.png",
+        "512": "brand/proposals/b/app-dark-512.png",
+        "manifest": "brand/proposals/b/app-dark.webmanifest"
+      }
+    }
+  },
+  "approvedOn": "2026-10-23",
+  "approvalSource": "Chủ sản phẩm gửi logo app(4).png và yêu cầu đưa vào V7"
+}

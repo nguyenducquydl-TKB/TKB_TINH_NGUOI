@@ -1,0 +1,47 @@
+@using Tkb.Data
+@using Tkb.Engine
+@if(Report.Valid && Report.Independent?.CandidateHash==fingerprint && people.Length>0 && matched){
+<details class="final-preview">
+    <summary>Xem trước lịch sau khi gỡ/đặt</summary>
+    <p>Lịch tuần @Final[0].Week sau khi làm đủ @Steps.Length bước. Em có thể đối chiếu trước khi quyết định chỉnh lịch của trường.</p>
+    <label>Giáo viên trong phương án
+        <select value="@person" @onchange="Choose">@foreach(var t in people){<option value="@t.TeacherId">@Name(Teachers,t.TeacherId)</option>}</select>
+    </label>
+    @if(people.FirstOrDefault(t=>t.TeacherId==person) is {} impact){
+        <p class="preview-metrics" data-person="@person"><span><b>Buổi dạy</b> @impact.Before.TeachingSessions → @impact.After.TeachingSessions</span>
+        <span><b>Buổi một tiết</b> @impact.Before.SingleSessions → @impact.After.SingleSessions</span>
+        <span><b>Tiết trống</b> @impact.Before.Gaps → @impact.After.Gaps</span><span><b>Nối trưa</b> @impact.Before.LunchBridges → @impact.After.LunchBridges</span></p>
+        var wishes=Report.Requirements.Where(r=>r.TeacherId==person||r.TeacherId=="ALL").ToArray();
+        @if(wishes.Length>0){<p class="preview-wishes">Bắt buộc đạt @wishes.Count(r=>r.Strength=="hard" && r.After==0)/@wishes.Count(r=>r.Strength=="hard").
+        @if(wishes.Any(r=>r.Strength=="soft")){<span>Ưu tiên đạt @wishes.Count(r=>r.Strength=="soft" && r.After==0)/@wishes.Count(r=>r.Strength=="soft").</span>}</p>}
+        <div class="quick-scroll" tabindex="0"><table><caption>Lịch dự kiến của @Name(Teachers,person)</caption><thead><tr><th>Giờ dạy sau đổi</th><th>Lớp</th><th>Môn</th><th>Giờ cũ của tiết dời</th></tr></thead>
+        <tbody>@foreach(var l in Final.Where(l=>l.TeacherId==person).OrderBy(l=>l.Day).ThenBy(l=>l.Session,StringComparer.Ordinal).ThenBy(l=>l.Period)){
+            <tr data-lesson="@l.LessonId" class="@(origins.ContainsKey(l.LessonId)?"preview-changed":"")"><th>@Time(new(l.Day,l.Session,l.Period))</th><td>@Name(Classes,l.ClassId)</td><td>@Name(Subjects,l.SubjectId)</td><td>@(origins.TryGetValue(l.LessonId,out var source)?Time(source):"Giữ nguyên")</td></tr>
+        }</tbody></table></div>
+    }
+</details>
+}
+@code{
+    [Parameter,EditorRequired] public PlanValidationReport Report{get;set;}=default!;
+    [Parameter,EditorRequired] public LessonPlacement[] Final{get;set;}=[];
+    [Parameter,EditorRequired] public PlanStep[] Steps{get;set;}=[];
+    [Parameter] public DataEntity[] Teachers{get;set;}=[];
+    [Parameter] public DataEntity[] Classes{get;set;}=[];
+    [Parameter] public DataEntity[] Subjects{get;set;}=[];
+    TeacherImpact[] people=[];Dictionary<string,Slot> origins=new();string person="",fingerprint="";bool matched;
+    LessonPlacement[]? lastFinal;
+    protected override void OnParametersSet(){
+        if(!ReferenceEquals(Final,lastFinal)){lastFinal=Final;fingerprint=IndependentVerifier.CandidateHash(Final);}
+        matched=PlanOperationCompiler.TryRead(Steps,out var moves,out _) && Final.Length>0;
+        origins=moves.ToDictionary(x=>x.Source.LessonId,x=>x.Source.From!);
+        people=Report.Impacts.Where(p=>p.Requested||p.MovedLessons>0).OrderByDescending(p=>p.Requested).ThenBy(p=>Name(Teachers,p.TeacherId),StringComparer.CurrentCulture).ToArray();
+        if(!people.Any(p=>p.TeacherId==person))person=people.FirstOrDefault()?.TeacherId??"";
+    }
+    void Choose(ChangeEventArgs e){var choice=e.Value?.ToString();if(people.Any(p=>p.TeacherId==choice))person=choice!;}
+    static string Time(Slot s)=>$"Thứ {s.Day}, {(s.Session=="AM"?"sáng":"chiều")} tiết {s.Period}";
+    static string Name(DataEntity[] catalog,string id){
+        var hit=catalog.FirstOrDefault(x=>x.Id==id);
+        return hit==null?id:catalog.Any(x=>x.Id!=id&&string.Equals(x.Name,hit.Name,StringComparison.OrdinalIgnoreCase))?$"{hit.Name} · {id}":hit.Name;
+    }
+}
+

@@ -1,0 +1,8 @@
+@page "/go-dat"
+@attribute [Authorize(Policy="Search")]
+<DataCommandFlow @rendermode="InteractiveServer" RefreshAttempt="RefreshAttempt"/>
+
+@code {
+ [SupplyParameterFromQuery(Name="kiem-tra-lich")] public string? CheckNumber {get;set;}
+ int RefreshAttempt => int.TryParse(CheckNumber, out var number) && number > 0 ? number : 0;
+}

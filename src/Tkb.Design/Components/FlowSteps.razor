@@ -1,0 +1,2 @@
+<nav class="flow" aria-label="Các bước điều chỉnh">@for(int i=0;i<Names.Length;i++){var j=i;<button type="button" data-flow-index="@i" class="flow-step @(Active==i?"current":"")" aria-current="@(Active==i?"step":null)" @onclick="()=>OnSelect.InvokeAsync(j)"><span>@(i+1)</span>@Names[i]</button>}</nav>
+@code{[Parameter]public int Active{get;set;}[Parameter]public EventCallback<int> OnSelect{get;set;}string[] Names={"Nhập dữ liệu","Kiểm tra","Nguyện vọng","Chốt lệnh","Tìm phương án","So sánh","Duyệt và xuất"};}

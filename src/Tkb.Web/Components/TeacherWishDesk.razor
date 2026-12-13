@@ -1,0 +1,202 @@
+@using Tkb.Data
+<section class="wish-desk" aria-label="Giáo viên và nguyện vọng">
+<div class="desk-layout">
+  <section class="desk-roster" aria-labelledby="desk-people-title">
+    <h3 id="desk-people-title">Chọn giáo viên</h3>
+    <label for="desk-teacher-search">Tìm theo tên hoặc mã</label>
+    <input id="desk-teacher-search" type="search" placeholder="Nhập tên giáo viên…" value="@query" @oninput="Filter" disabled="@Disabled" autocomplete="off" />
+    <div class="desk-people" aria-label="Danh sách giáo viên">
+      @foreach(var t in Matches){
+        <button type="button" class="desk-teacher" data-teacher-id="@t.Id" aria-pressed="@(teacherId==t.Id?"true":"false")"
+          disabled="@Disabled" @onclick="()=>ChooseTeacher(t.Id)"><span class="person-mark" aria-hidden="true">@Initials(t.Name)</span><span class="person-label">@t.Name@if(Data.Teachers.Count(x=>x.Name==t.Name)>1){<small>@t.Id</small>}</span>
+          @if(wishes.Any(w=>w.TeacherId==t.Id)){<span class="desk-person-count" title="Nguyện vọng đã thêm">@wishes.Count(w=>w.TeacherId==t.Id)</span>}</button>
+      }
+      @if(!Matches.Any()){<p>Không thấy giáo viên phù hợp.</p>}
+    </div>
+    <small>@Matches.Count() / @Data.Teachers.Length giáo viên</small>
+  </section>
+  <div class="desk-current">
+    <div class="desk-current-heading"><h3 id="desk-schedule-title" tabindex="-1" @ref="scheduleHeading">Lịch tuần</h3>
+      <label for="desk-week">Tuần <select id="desk-week" value="@week" @onchange="ChangeWeek" disabled="@(Disabled||wishes.Count>0)">
+        @foreach(var w in Data.Scope.Weeks.Distinct().Order()){<option value="@w">@w</option>}
+      </select></label>
+    </div>
+    @if(Teacher is {} teacher){
+      <p class="desk-teacher-metrics"><strong>@teacher.Name</strong><span>@Metrics.Lessons tiết · @Metrics.Sessions buổi</span><span>@Metrics.Gaps tiết trống · @Metrics.Singles buổi chỉ một tiết</span></p>
+      <WeeklyLessonPicker Data="Data" TeacherId="@teacherId" ActiveWeek="@week" @key="teacherId" SelectedId="@lessonId" SelectedIdChanged="SelectLesson" AllowLockedSelection="@(preset=="KEEP_LESSON")" Disabled="@Disabled" />
+    }else{<div class="desk-blank">Chọn tên giáo viên để mở lịch tuần và thêm nguyện vọng.</div>}
+    @BelowTimetable
+  </div>
+<div class="desk-request-column">
+ <section class="desk-wish-form" aria-labelledby="desk-wish-title">
+  <h3 id="desk-wish-title" tabindex="-1" @ref="formHeading">@(editing==null?"Chọn nguyện vọng":"Sửa nguyện vọng")</h3>
+  @if(Teacher is {} selected){<p class="desk-owner"><strong>@selected.Name</strong> · Tuần @week · <button type="button" class="desk-inline-link" @onclick="ShowSchedule">Xem lịch tuần</button></p>}
+  else{<p class="desk-hint">Chọn giáo viên để mở lịch và ghi nguyện vọng.</p>}
+  <fieldset disabled="@(Disabled||Teacher==null)">
+    <label for="desk-preset">Nguyện vọng của giáo viên<select id="desk-preset" value="@preset" @onchange="e=>ChoosePreset(e.Value!.ToString()!)">
+      @foreach(var group in TeacherWish.Presets.GroupBy(p=>TeacherWish.Group(p.Key))){
+        <optgroup label="@group.Key">@foreach(var item in group){<option value="@item.Key">@item.Label</option>}</optgroup>
+      }
+    </select></label>
+    @if(TeacherWish.UsesLesson(preset)){
+      <label for="desk-slot">@(preset=="FREE_LESSON"?"Tiết muốn rảnh":preset=="PLACE_LESSON"?"Tiết cần dời":"Tiết cần giữ")<select id="desk-slot" value="@lessonId" @onchange="e=>SelectLesson(e.Value?.ToString()??string.Empty)">
+        <option value="">Chọn tiết đang dạy</option>
+        @foreach(var l in TeacherLessons){<option value="@l.LessonId" disabled="@(l.Locked&&preset!="KEEP_LESSON")">Thứ @l.Day · @TeacherWish.SessionName(l.Session) tiết @l.Period · @ClassName(l.ClassId) · @Subject(l.SubjectId)@(l.Locked?" · Đã khóa":"")</option>}
+      </select></label>
+    }
+    @if(preset=="ALLOWED_DAYS"){
+      <fieldset class="wish-days"><legend>Những ngày có thể dạy</legend>
+        @foreach(int d in SchoolDays){<label><input type="checkbox" checked="@((dayMask & (1<<d))!=0)" @onchange="()=>ToggleDay(d)"/> Thứ @d</label>}
+      </fieldset>
+    }else if(preset is not ("FREE_LESSON" or "KEEP_LESSON")){
+      <div class="desk-fields"><label for="desk-day">@(preset=="PLACE_LESSON"?"Thứ muốn dời đến":"Thứ")<select id="desk-day" @bind="day" @bind:after="Changed">
+        @if(preset is not ("FREE_SESSION" or "FREE_DAY" or "PLACE_LESSON")){<option value="0">Cả tuần</option>}
+        @foreach(int d in SchoolDays){<option value="@d">Thứ @d</option>}</select></label>
+      @if(preset is not ("FIRST_AM" or "NO_LUNCH" or "FREE_DAY")){<label for="desk-session">Buổi<select id="desk-session" @bind="session" @bind:after="Changed">
+        @if(preset is not ("FREE_SESSION" or "TIME_RANGE" or "PLACE_LESSON")){<option value="ALL">Cả hai buổi</option>}<option value="AM">Sáng</option><option value="PM">Chiều</option></select></label>}
+      @if(preset is "TIME_RANGE" or "PLACE_LESSON"){
+        <label for="desk-from">@(preset=="PLACE_LESSON"?"Tiết muốn dời đến":"Từ tiết")<select id="desk-from" @bind="fromPeriod" @bind:after="StartPeriodChanged">@foreach(int i in Enumerable.Range(1,5)){<option value="@i">@i</option>}</select></label>
+        @if(preset=="TIME_RANGE"){<label for="desk-to">Đến tiết<select id="desk-to" @bind="toPeriod" @bind:after="Changed">@foreach(int i in Enumerable.Range(fromPeriod,6-fromPeriod)){<option value="@i">@i</option>}</select></label>}
+      }
+      @if(TeacherWish.MaxLimit(preset)>0){<label for="desk-limit">@(preset switch{"MAX_DAYS"=>"Số ngày tối đa","MAX_SESSIONS"=>"Số buổi tối đa","MAX_RUN"=>"Số tiết liên tiếp tối đa",_=>"Số tiết tối đa mỗi buổi"})<select id="desk-limit" @bind="limit" @bind:after="Changed">@foreach(int i in Enumerable.Range(1,TeacherWish.MaxLimit(preset))){<option value="@i">@i</option>}</select></label>}</div>
+    }
+    @if(day==0 && !TeacherWish.UsesLesson(preset) && preset!="ALLOWED_DAYS"){
+      <details><summary>Trừ ngày trong tuần</summary>@foreach(var d in SchoolDays){<label><input type="checkbox" checked="@((exceptMask & (1<<d))!=0)" @onchange="async ()=>{exceptMask^=1<<d;await Changed();}"/> Thứ @d</label>}</details>
+    }
+    @if(preset=="NO_GAPS"){
+      <label for="desk-rest">Khoảng nghỉ cần giữ<select id="desk-rest" value="@restChoice" @onchange="ChangeRest"><option value="">Chọn để xác nhận</option><option value="none">Không có khoảng nghỉ riêng</option><option value="slots">Chọn các tiết phải giữ rảnh</option></select></label>
+      @if(restChoice=="slots"){
+        @foreach(var g in RestOptions.GroupBy(s=>(s.Day,s.Session))){<details><summary>Thứ @g.Key.Day · @TeacherWish.SessionName(g.Key.Session)</summary>@foreach(var slot in g){<label><input type="checkbox" checked="@rests.Contains(slot)" @onchange="()=>ToggleRest(slot)"/> Tiết @slot.Period</label>}</details>}
+      }
+    }
+    <div class="desk-fields"><label for="desk-strength">Mức yêu cầu<select id="desk-strength" @bind="strength" @bind:after="Changed">
+      <option value="hard">Bắt buộc</option>@if(preset is not ("ALLOWED_DAYS" or "KEEP_LESSON")){<option value="soft">Ưu tiên nếu có thể</option>}</select></label>
+    @if(strength=="soft"){<label for="desk-weight">Điểm ưu tiên (1–100)<input id="desk-weight" type="number" min="1" max="100" @bind="weight" @bind:after="Changed"/></label>}</div>
+    @if(Teacher!=null && Form.Problem(Data,Calendar) is string problem){<p class="desk-hint">@problem</p>}
+    <div class="wish-form-actions">
+    <button type="button" class="btn primary" id="desk-check" disabled="@(!CanPrepare)" @onclick="Prepare">Kiểm tra yêu cầu</button>
+    <button type="button" class="btn" id="desk-add" @onclick="AddOrUpdate" disabled="@(Form.Problem(Data,Calendar)!=null)">@(editing==null?"Thêm vào danh sách":"Lưu thay đổi")</button>
+    @if(editing!=null){<button type="button" class="btn" @onclick="CancelEdit">Hủy sửa</button>}</div>
+  </fieldset>
+  @if(message!=""){<p class="desk-feedback" role="status">@message @if(wishes.Count>0){<button type="button" class="desk-inline-link" @onclick="ShowWishes">Xem danh sách (@wishes.Count)</button>}</p>}
+ </section>
+ <section class="desk-basket" aria-labelledby="desk-list-title"><h3 id="desk-list-title" tabindex="-1" @ref="basketHeading">Danh sách nguyện vọng <span>@wishes.Count</span></h3>
+ @if(wishes.Count==0){<p>Chưa có nguyện vọng. Chọn giáo viên và thêm yêu cầu đầu tiên.</p>}
+ else{
+   <p>Tuần @wishes[0].Week · @wishes.Select(w=>w.TeacherId).Distinct().Count() giáo viên</p>
+   <ol>@foreach(var item in wishes){
+     <li @key="item.Id"><strong>@Name(item.TeacherId)</strong><small>@(item.Strength=="hard"?"Bắt buộc":$"Ưu tiên {item.Weight}")</small>
+       <p>@item.Describe(Data,Calendar)</p><div class="desk-actions"><button class="desk-edit" type="button" disabled="@Disabled" @onclick="()=>Edit(item)">Sửa</button>
+       <button class="desk-remove" type="button" disabled="@Disabled" @onclick="()=>Remove(item)">Xóa</button></div></li>
+   }</ol>
+
+ }
+
+ </section>
+</div>
+</div>
+</section>
+@code{
+ [Parameter,EditorRequired] public NormalizedData Data {get;set;}=default!;
+ [Parameter] public WishCalendar? Calendar {get;set;}
+ int[] SchoolDays=>Calendar?.Days??[2,3,4,5,6,7];
+ int exceptMask; string restChoice="";
+ readonly HashSet<CalendarSlot> rests=[];
+ IEnumerable<CalendarSlot> RestOptions=>(Calendar?.Slots??(from d in SchoolDays from s in new[]{"AM","PM"} from p in Enumerable.Range(1,5) select new CalendarSlot(d,s,p)).ToArray()).Where(s=>(day==0||s.Day==day)&&(day!=0||(exceptMask&(1<<s.Day))==0)&&(session=="ALL"||session==s.Session)).OrderBy(s=>s.Day).ThenBy(s=>s.Session).ThenBy(s=>s.Period);
+ async Task ToggleRest(CalendarSlot s){if(!rests.Remove(s))rests.Add(s);await Changed();}
+ async Task ChangeRest(ChangeEventArgs e){restChoice=e.Value?.ToString()??"";rests.Clear();await Changed();}
+ [Parameter] public RenderFragment? BelowTimetable {get;set;}
+ [Parameter] public bool Disabled {get;set;}
+ [Parameter] public bool Prepared {get;set;}
+ [Parameter] public EventCallback<IReadOnlyList<TeacherWish>> OnPrepare {get;set;}
+ [Parameter] public EventCallback<string> OnTeacherChanged {get;set;}
+ [Parameter] public EventCallback OnEdited {get;set;}
+ readonly List<TeacherWish> wishes=[];
+ string teacherId="",query="",lessonId="",preset="FREE_LESSON",strength="hard",session="ALL",message="";
+ int week,day,limit=4,weight=10,fromPeriod=1,toPeriod=1,dayMask;Guid? editing;
+ DataEntity? Teacher=>Data.Teachers.FirstOrDefault(t=>t.Id==teacherId);
+ IEnumerable<NormalizedLesson> TeacherLessons=>Data.Lessons.Where(l=>l.TeacherId==teacherId && l.Week==week).OrderBy(l=>l.Day).ThenBy(l=>l.Session).ThenBy(l=>l.Period);
+ string ClassName(string id)=>Data.Classes.FirstOrDefault(c=>c.Id==id)?.Name??id;
+ string Subject(string id)=>Data.Subjects.FirstOrDefault(s=>s.Id==id)?.Name??id;
+ string Name(string id)=>Data.Teachers.FirstOrDefault(t=>t.Id==id)?.Name??id;
+ TeacherWish Form=>new(editing??Guid.Empty,teacherId,week,preset,strength,day,session,lessonId,limit,weight,fromPeriod,toPeriod,dayMask){ExceptDayMask=day==0?exceptMask:0,Breaks=restChoice=="none"?[]:restChoice=="slots"&&rests.Count>0?rests.OrderBy(s=>s.Day).ThenBy(s=>s.Session).ThenBy(s=>s.Period).ToArray():null};
+ IEnumerable<DataEntity> Matches{
+   get{
+     var words=VietnameseText.Normalize(query).Split(' ',StringSplitOptions.RemoveEmptyEntries);
+     return Data.Teachers.Where(t=>words.All(word=>VietnameseText.Normalize(t.Name+" "+t.Id).Contains(word,StringComparison.Ordinal))).OrderBy(t=>t.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(t=>t.Id,StringComparer.Ordinal);
+   }
+ }
+ (int Lessons,int Sessions,int Singles,int Gaps) Metrics=>TeacherWishPlan.Metrics(Data.Lessons.Where(l=>l.TeacherId==teacherId && l.Week==week));
+ protected override void OnParametersSet(){
+    if(!Data.Scope.Weeks.Contains(week)) week=Data.Scope.Weeks.Order().FirstOrDefault();
+    if(teacherId.Length!=0)return;
+    var scheduled=Data.Lessons.Where(l=>l.Week==week).Select(l=>l.TeacherId).ToHashSet();
+    teacherId=Matches.FirstOrDefault(t=>scheduled.Contains(t.Id))?.Id ?? Matches.FirstOrDefault()?.Id ?? "";
+ }
+ static string Initials(string name){
+    var parts=name.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+    if(parts.Length==0)return "·";
+    return parts.Length==1?parts[0][..1]:parts[0][..1]+parts[^1][..1];
+ }
+ ElementReference formHeading, scheduleHeading, basketHeading; bool focusForm;
+ async Task ShowSchedule()=>await scheduleHeading.FocusAsync();
+ async Task ShowWishes()=>await basketHeading.FocusAsync();
+ protected override async Task OnAfterRenderAsync(bool firstRender){
+    if(!focusForm)return;
+    focusForm=false;
+    await formHeading.FocusAsync();
+ }
+ void Filter(ChangeEventArgs e)=>query=e.Value?.ToString()??"";
+ bool formChanged;
+ async Task Changed(){formChanged=true;message="";if(Prepared)await OnEdited.InvokeAsync();}
+ async Task ChooseTeacher(string id){if(Disabled)return;if(id==teacherId){await OnTeacherChanged.InvokeAsync(id);return;}teacherId=id;ResetForm();message="";await OnTeacherChanged.InvokeAsync(id);if(Prepared)await OnEdited.InvokeAsync();}
+ async Task ChangeWeek(ChangeEventArgs e){
+    if(Disabled||wishes.Count>0||!int.TryParse(e.Value?.ToString(),out var value)||!Data.Scope.Weeks.Contains(value))return;
+    week=value;ResetForm();await Changed();
+ }
+ void ResetForm(){formChanged=false;editing=null;lessonId="";preset="FREE_LESSON";strength="hard";day=0;session="ALL";weight=10;limit=4;fromPeriod=1;toPeriod=1;dayMask=0;exceptMask=0;rests.Clear();restChoice="";}
+ async Task SelectLesson(string id){
+    if(Disabled)return;
+    if(!TeacherWish.UsesLesson(preset)){preset="FREE_LESSON";strength="hard";day=0;session="ALL";}
+    lessonId=id;await Changed();
+ }
+ async Task ChoosePreset(string key){
+    if(Disabled)return;
+    preset=key;
+    strength=TeacherWish.Group(key) is "Chọn thời gian" or "Giữ tiết cố định"?"hard":"soft";
+    session=preset is "FREE_SESSION" or "TIME_RANGE" or "PLACE_LESSON"?"AM":"ALL";day=preset is "FREE_SESSION" or "FREE_DAY" or "PLACE_LESSON"?SchoolDays.FirstOrDefault():0;
+    fromPeriod=1;toPeriod=1;dayMask=0;exceptMask=0;rests.Clear();restChoice="";limit=4;
+    if(!TeacherWish.UsesLesson(preset))lessonId="";
+    await Changed();
+ }
+ async Task ToggleDay(int d){dayMask^=1<<d;await Changed();}
+ async Task StartPeriodChanged(){toPeriod=Math.Max(toPeriod,fromPeriod);await Changed();}
+ async Task AddOrUpdate(){await SaveWish();}
+ async Task<bool> SaveWish(){
+   if(Disabled || Form.Problem(Data,Calendar)!=null)return false;
+   if(editing==null && wishes.Count>=20){message="Danh sách đã đủ 20 nguyện vọng.";return false;}
+   var value=Form with{Id=editing??Guid.NewGuid()};
+   if(wishes.Any(w=>w.Id!=value.Id && w.TeacherId==value.TeacherId && w.Week==value.Week && w.Describe(Data,Calendar)==value.Describe(Data,Calendar))){
+      message="Nguyện vọng này đã có. Chọn Sửa ở dòng tương ứng để thay đổi.";return false;
+   }
+   if(editing!=null)wishes[wishes.FindIndex(w=>w.Id==editing)]=value;else wishes.Add(value);
+   editing=null;await Changed();formChanged=false;message=$"Đã lưu nguyện vọng của {Name(teacherId)} vào danh sách.";return true;
+ }
+ public async Task ReviewWishes(){
+    if(wishes.Count==1){await Edit(wishes[0]);return;}
+    await ShowWishes();
+ }
+ async Task Edit(TeacherWish w){
+   if(Disabled)return;teacherId=w.TeacherId;query="";week=w.Week;editing=w.Id;lessonId=w.LessonId;preset=w.Preset;strength=w.Strength;
+   day=w.Day;session=w.Session;fromPeriod=w.FromPeriod;toPeriod=w.ToPeriod;dayMask=w.DayMask;exceptMask=w.ExceptDayMask;rests.Clear();rests.UnionWith(w.Breaks??[]);restChoice=w.Breaks==null?"":rests.Count>0?"slots":"none";limit=w.Limit;weight=w.Weight;focusForm=true;await OnTeacherChanged.InvokeAsync(teacherId);await Changed();
+ }
+ async Task Remove(TeacherWish w){if(Disabled)return;wishes.Remove(w);if(editing==w.Id || wishes.Count==0)ResetForm();message="";if(Prepared)await OnEdited.InvokeAsync();}
+ async Task CancelEdit(){ResetForm();message="";if(Prepared)await OnEdited.InvokeAsync();}
+ bool IncludeForm=>formChanged || editing!=null || wishes.Count==0;
+ bool CanPrepare=>!Disabled && !Prepared && (!IncludeForm || Form.Problem(Data,Calendar)==null);
+ async Task Prepare(){
+   if(!CanPrepare)return;
+   if(IncludeForm && !await SaveWish())return;
+   message="";await OnPrepare.InvokeAsync(wishes.ToArray());
+ }
+}

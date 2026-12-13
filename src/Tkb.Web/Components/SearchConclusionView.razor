@@ -1,0 +1,40 @@
+@using Tkb.Engine
+
+
+<p>@(Value.Alternatives.Length>0?$"Có {Value.Alternatives.Length} phương án để so sánh.":"") Thời khóa biểu đang dùng vẫn giữ nguyên.</p>
+@if(Value.Alternatives.Length==0 && Value.Conclusion!="NO_CHANGE_NEEDED"){
+ @if(Value.Diagnostic is {} reason){<p>@reason.Message</p>
+ @if(reason.RequestFacts.Length>0){<ul>@foreach(var fact in reason.RequestFacts){<li>@fact</li>}</ul>}
+ @if(reason.NextSteps.Length>0){<ul>@foreach(var next in reason.NextSteps){<li>@next</li>}</ul>}}
+ @if(Value.Advice.Length>0){<details><summary>Có thể thử tiếp</summary><ul>@foreach(var advice in Value.Advice){<li>@advice.Message</li>}</ul></details>}
+}
+<details><summary>Thông tin kiểm định và phạm vi tìm</summary>
+<p>@Value.ActualEngineId · @Value.ActualEngineVersion · @Termination(Value.Termination)</p>
+@if(Value.Evidence is {} e){<p>@e.Scope.VariableLessons tiết được xét để chuyển · @e.Scope.FixedLessons tiết cố định · @e.Scope.Teachers giáo viên · tối đa @e.Scope.K tiết di chuyển.</p>
+@if(e.Scope.UnverifiedDimensions.Length>0){<p>Phần chưa kiểm định: @string.Join(", ",e.Scope.UnverifiedDimensions)</p>}}
+@if(Value.Diagnostic is {} diagnostic){
+ <p>@diagnostic.Status · @diagnostic.ProofKind · @diagnostic.Seconds.ToString("0.00") giây</p>
+ @foreach(var rule in diagnostic.Constraints){<details><summary>@rule.Kind · @rule.Id</summary><p>@rule.Statement</p>
+ <p>Tiết: @string.Join(", ",rule.LessonIds)</p><p>Ô nguồn: @string.Join("; ",rule.SourceCells)</p>
+ <p>Hash nguồn: @rule.SourceHash · Quy tắc @rule.RuleVersion · Lịch @rule.CalendarVersion</p></details>}
+}
+<p>@Value.Conclusion · @Value.SolverStatus · @Value.ValidationStatus · @Value.StopReason</p></details>
+@if(Value.Batch is {} batch){<details open><summary>So sánh chất lượng theo lô</summary><p>Chính sách @batch.Policy · Cùng baseline @batch.BaselineHash. Kết quả lô để rà soát, chưa được duyệt/áp dụng.</p>
+@foreach(var week in batch.Weeks){<h3>Tuần @week.Week · @week.Status</h3><p>@week.Error</p>
+@if(week.Search?.Diagnostic is {} why){<p>@why.Message · K=@why.Scope?.K · @why.Seconds.ToString("0.00") giây</p>
+ @if(week.Search.InfeasibilityProven){
+ <p>Đã xét hết vùng gồm @why.Scope?.VariableLessons tiết, giữ cố định @why.Scope?.FixedLessons tiết. Các điều kiện đã chốt cùng ràng buộc trong vùng này.</p>
+ <ul>@foreach(var r in why.Constraints.Where(c=>c.Kind=="CONFIRMED_HARD")){<li>@r.Statement</li>}</ul>
+ }}
+<table><thead><tr><th>Mã GV / RuleId</th><th>Mức</th><th>Trước → sau</th><th>Đáp ứng chuẩn hóa</th><th>Đạt</th></tr></thead><tbody>@foreach(var q in week.Quality){<tr><td>@q.TeacherId / @q.RuleId</td><td>@q.Strength · nhóm @q.Priority</td><td>@q.Before → @q.After</td><td>@(q.FulfilmentUnits.HasValue?(q.FulfilmentUnits.Value/100.0).ToString("0.00")+"%":"Chưa chuẩn hóa")</td><td>@(q.Met?"Đạt":"Chưa đạt")</td></tr>}</tbody></table>
+@if(week.Search is {} searched){@foreach(var plan in searched.Alternatives){<details><summary>@(plan.SearchStyle==""?"Phương án":plan.SearchStyle) · @plan.MovedLessonIds.Length tiết</summary>
+ <PlanDetails Value="plan" Teachers="Teachers" Classes="Classes" Subjects="Subjects" Draft="week.Composite?.Draft" /></details>}}
+@if(week.ConflictCommandIds.Length>0){<p>Các bản chốt được xét cùng nhau: @string.Join(", ",week.ConflictCommandIds)</p>}}
+<ul>@foreach(var limit in batch.Limitations){<li>@limit</li>}</ul></details>}
+@code{
+ [Parameter] public Tkb.Data.DataEntity[] Teachers{get;set;}=[];
+ [Parameter] public Tkb.Data.DataEntity[] Classes{get;set;}=[];
+ [Parameter] public Tkb.Data.DataEntity[] Subjects{get;set;}=[];
+ [Parameter,EditorRequired] public EngineResult Value{get;set;}=default!;
+ static string Termination(string value)=>value switch{"TIMEOUT"=>"hết thời gian","STOPPED"=>"người dùng dừng","NODE_LIMIT"=>"hết giới hạn trạng thái","DEPTH_LIMIT"=>"đạt giới hạn độ sâu","FRONTIER_EXHAUSTED"=>"đã xét hết các nhánh được giữ lại","RUNNING"=>"đang chạy",_=>value};
+}

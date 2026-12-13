@@ -1,0 +1,17 @@
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="@Path" /></svg>
+@code{
+ [Parameter] public string Name{get;set;}="grid";
+ string Path=>Name switch{
+ "upload"=>"M12 16V3m-4 4 4-4 4 4M4 15v5h16v-5",
+ "heart"=>"M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z",
+ "calendar"=>"M4 5h16v16H4ZM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 4h2m4 0h2",
+ "compare"=>"M3 7h16m-4-4 4 4-4 4M21 17H5m4-4-4 4 4 4",
+ "layers"=>"m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5",
+ "report"=>"M5 3h10l4 4v14H5ZM14 3v5h5M9 12h6m-6 4h6",
+ "shield"=>"m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Zm-4 9 3 3 5-6",
+ "arrow"=>"M4 12h16m-6-6 6 6-6 6",
+ "check"=>"m5 12 4 4 10-10",
+ "lock"=>"M5 10h14v11H5Zm3 0V7a4 4 0 0 1 8 0v3m-4 4v3",
+ "menu"=>"M4 6h16M4 12h16M4 18h16",
+ _=>"M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z"};
+}

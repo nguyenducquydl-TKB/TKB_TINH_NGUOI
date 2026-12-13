@@ -1,0 +1,33 @@
+@using Tkb.Engine
+@using Tkb.Web.Security
+@using Tkb.Security
+@inject SchoolConfigurations Schools
+@inject AuthenticationStateProvider Authentication
+@using Tkb.Data
+<section class="quick-card imported-data"><h3>Lịch đã nhập</h3>
+<div class="quick-fields"><label>Góc nhìn<select @bind="view" @bind:after="Reset"><option value="teacher">Giáo viên</option><option value="class">Lớp</option></select></label><label>Chọn mã<select @bind="selected"><option value="">Chọn để xem lịch</option>@foreach(var item in view=="teacher"?Data.Teachers:Data.Classes){<option value="@item.Id">@item.Name · @item.Id</option>}</select></label><label>Tuần<select @bind="week" @bind:after="ClearMetrics">@foreach(var w in Data.Lessons.Select(x=>x.Week).Distinct().Order()){<option value="@w">@w</option>}</select></label></div>
+@if(selected!=""){
+<p>@Rows.Length tiết đã đọc · Ô không có sự kiện dưới đây chưa tự được coi là ô được phép đặt.</p>
+<div class="quick-scroll"><table class="timetable"><thead><tr><th>Buổi / tiết</th>@foreach(var day in Enumerable.Range(2,6)){<th>Thứ @day</th>}</tr></thead><tbody>@foreach(var session in new[]{"AM","PM"}){@foreach(var period in Enumerable.Range(1,5)){<tr><th>@(session=="AM"?"Sáng":"Chiều") / @period</th>@foreach(var day in Enumerable.Range(2,6)){<td>@foreach(var l in Rows.Where(x=>x.Day==day&&x.Session==session&&x.Period==period)){<div class="lesson-cell"><b>@Name(Data.Subjects,l.SubjectId) · @(view=="teacher"?Name(Data.Classes,l.ClassId):Name(Data.Teachers,l.TeacherId))</b><small>@l.LessonId @(l.Locked?"· Khóa":"")</small><small>@l.TeacherCell ↔ @l.ClassCell</small></div>}@if(view=="class"){@foreach(var a in Data.Activities.Where(a=>a.Week==week && a.Day==day && a.Session==session && a.Period==period && a.ClassIds.Contains(selected))){<div class="lesson-cell"><b>@a.Label</b><small>Hoạt động cố định</small></div>}}</td>}</tr>}}</tbody></table></div>
+}else{<p>Chọn đúng mã để xem thời khóa biểu và vị trí nguồn của từng tiết.</p>}
+<button class="btn" @onclick="Measure" disabled="@Disabled">Rà soát bất tiện tuần @week</button><p role="status">@metricMessage</p>
+@if(metrics.Length>0){<div class="quick-scroll"><table><thead><tr><th>Giáo viên / mã</th><th>Tiết trống</th><th>Số buổi</th><th>Buổi một tiết</th><th>Nối trưa</th><th>Vị trí cần xem</th></tr></thead><tbody>@foreach(var m in metrics){<tr><th>@m.Name · @m.Id</th><td>@m.Gaps</td><td>@m.Sessions</td><td>@m.Single</td><td>@m.Noon</td><td><button class="btn" @onclick="()=>Show(m.Id)">Xem lịch và ô nguồn</button></td></tr>}</tbody></table></div><p>Thứ tự theo mã GV, không tự suy ưu tiên cá nhân. Chỉ số tính từ toàn lịch đã nhập của GV trong tuần đã chọn, theo cấu hình trường. Đây là cảnh báo để rà soát, chưa chứng minh có phương án gom.</p>}
+<details><summary>Phạm vi dữ liệu và rà soát bất tiện</summary><p>Chỉ hiển thị sự kiện thực đã đọc. Các chỉ số bất tiện và tác động được tính trong báo cáo phương án theo cấu hình trường và tuần đã chốt. Chưa có bằng chứng chuỗi đổi thì chưa kết luận có cơ hội gom tiết.</p><p>@Data.Teachers.Length giáo viên · @Data.Classes.Length lớp · @Data.Lessons.Length tiết · @Data.Issues.Length lỗi. Mã phiên dữ liệu: @DatasetId</p></details>
+</section>
+@code{
+ [Parameter,EditorRequired]public NormalizedData Data{get;set;}=default!;
+ [Parameter]public bool Disabled{get;set;}
+ [Parameter]public EventCallback<bool> OnWorkingChanged{get;set;}
+ [Parameter]public EventCallback OnConfigurationObserved{get;set;}
+ [Parameter]public Guid DatasetId{get;set;}
+ sealed record Metric(string Id,string Name,int Gaps,int Sessions,int Single,int Noon);
+ Metric[] metrics=[];string metricMessage="";
+ async Task Measure(){if(Disabled)return;metrics=[];await OnWorkingChanged.InvokeAsync(true);try{var school=await Schools.Load((await Authentication.GetAuthenticationStateAsync()).User,Feature.Search);await OnConfigurationObserved.InvokeAsync();var placements=Data.Lessons.Where(x=>x.Week==week).Select(x=>new LessonPlacement(x.LessonId,x.TeacherId,x.ClassId,x.SubjectId,x.Week,x.Day,x.Session,x.Period)).ToArray();metrics=Data.Teachers.OrderBy(t=>t.Id).Select(t=>{var m=SchoolVerifier.Measure(placements,t.Id,school);return new Metric(t.Id,t.Name,m.Gaps,m.TeachingSessions,m.SingleSessions,m.LunchBridges);}).ToArray();metricMessage=$"Đã tính tuần {week} · cấu hình phiên bản {school.Version}.";}catch(Exception e){metricMessage=e is AccessDeniedException?e.Message:"Chưa tính được. Kiểm tra cấu hình trường và quyền truy cập.";}finally{await OnWorkingChanged.InvokeAsync(false);}}
+ void Show(string id){view="teacher";selected=id;}
+ string view="teacher",selected="";int week;
+ NormalizedLesson[] Rows=>Data.Lessons.Where(x=>x.Week==week&&(view=="teacher"?x.TeacherId:x.ClassId)==selected).ToArray();
+ protected override void OnParametersSet(){if(!Data.Lessons.Any(x=>x.Week==week))week=Data.Lessons.FirstOrDefault()?.Week??1;}
+ void ClearMetrics(){metrics=[];metricMessage="";}
+ static string Name(DataEntity[] list,string id)=>list.FirstOrDefault(x=>x.Id==id)?.Name??id;
+ void Reset()=>selected="";
+}

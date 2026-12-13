@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CommandSubmission — same contract for manual and AI review",
+  "type": "object",
+  "properties": {
+    "datasetId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "parentCommandId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "sourceText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "weeks": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 53
+          }
+        },
+        "impact": {
+          "const": "ALL_RELATED_TEACHERS"
+        },
+        "excludedWeeks": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 53
+          }
+        }
+      },
+      "required": [
+        "weeks",
+        "impact"
+      ],
+      "additionalProperties": false
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "constraintId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "AVOID_SLOT",
+              "MUST_FREE",
+              "GROUP_SESSIONS",
+              "PLACE_LESSON",
+              "MAX_SESSIONS",
+              "MAX_DAYS",
+              "MAX_PER_SESSION",
+              "MAX_RUN",
+              "KEEP_LESSONS",
+              "MAX_MOVED_LESSONS",
+              "ALLOWED_DAYS"
+            ]
+          },
+          "teacherIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lessonIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "AM",
+                "PM"
+              ]
+            }
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "exceptDays": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "strength": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft",
+              "unspecified"
+            ]
+          },
+          "weight": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "groupMetric": {
+            "type": "string",
+            "enum": [
+              "",
+              "NO_SINGLE_SESSION",
+              "NO_GAPS",
+              "NO_LUNCH_BRIDGE"
+            ]
+          },
+          "evidenceQuote": {
+            "type": "string"
+          },
+          "evidenceStart": {
+            "type": "integer",
+            "minimum": -1
+          },
+          "effectiveFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "effectiveTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "EXPLICIT",
+              "INFERRED",
+              "CONFIGURED"
+            ]
+          },
+          "protectedBreaks": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 60,
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 7
+                },
+                "session": {
+                  "type": "string",
+                  "enum": [
+                    "AM",
+                    "PM"
+                  ]
+                },
+                "period": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "day",
+                "session",
+                "period"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "constraintId",
+          "type",
+          "teacherIds",
+          "lessonIds",
+          "days",
+          "sessions",
+          "periods",
+          "exceptDays",
+          "strength",
+          "weight",
+          "limit",
+          "groupMetric",
+          "evidenceQuote",
+          "evidenceStart"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 20
+    },
+    "reviewedQuestionCodes": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "datasetId",
+    "sourceText",
+    "scope",
+    "constraints"
+  ],
+  "additionalProperties": false
+}

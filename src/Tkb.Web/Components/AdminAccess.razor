@@ -1,0 +1,21 @@
+@page "/admin-access"
+@using Tkb.Security
+@inject AccountQueries Queries
+<main class="quick-app"><header class="quick-header"><BrandMark/><ThemeToggle/></header><h1>Quản trị cấp quyền</h1><p><a href="/account">Về tài khoản</a></p>
+@if(allowed){
+<form method="get" action="/admin-access" class="quick-card"><label>Tên / email / mã giáo viên<input name="q" value="@Search" maxlength="100"/></label><label>Trạng thái<select name="state"><option value="">Tất cả</option>@foreach(var s in Enum.GetValues<MembershipState>()){<option value="@s" selected="@(State==s.ToString())">@s</option>}</select></label><label>Trường<select name="tenant"><option value="">Các trường được phép quản trị</option>@foreach(var t in tenants){<option value="@t.Id" selected="@(Tenant==t.Id.ToString())">@t.Name</option>}</select></label><button class="btn" type="submit">Lọc danh sách</button></form>
+<p>@rows.Count kết quả hiển thị (tối đa 100). Không đo người trực tuyến.</p>
+@foreach(var m in rows){<section class="quick-card"><h2>@m.Name</h2><p>@m.Email · @m.Tenant · @m.TeacherCode</p><p>@m.State · @m.Role · lần cập nhật @m.Revision</p>
+<form method="post" action="/admin/membership"><AntiforgeryToken/><input type="hidden" name="id" value="@m.Id"/><input type="hidden" name="revision" value="@m.Revision"/><div class="quick-fields"><label>Trạng thái<select name="state">@foreach(var s in Enum.GetValues<MembershipState>()){<option value="@s" selected="@(m.State==s)">@s</option>}</select></label><label>Vai trò<select name="role">@foreach(var r in Enum.GetValues<SchoolRole>()){<option value="@r" selected="@(m.Role==r)">@r</option>}</select></label></div><label>Lý do thông báo cho người dùng<textarea name="reason" required maxlength="500"></textarea></label><button class="btn primary" type="submit">Lưu quyết định cấp quyền</button><p>Không tự đổi quyền mình. Chỉ SaaS Super Admin được cấp hoặc thay quyền BGH.</p></form>
+@if(m.State==MembershipState.ACTIVE&&m.Role==SchoolRole.TEACHER){<details><summary>Xác minh mã giáo viên</summary><form method="post" action="/admin/teacher-link"><AntiforgeryToken/><input type="hidden" name="id" value="@m.Id"/><label>Mã GV đúng trong hồ sơ trường<input name="code" required maxlength="64"/></label><label>Căn cứ xác minh danh tính và mã<textarea name="evidence" required maxlength="500"></textarea></label><p>Không ghép từ tên trùng hoặc email. Mã đã gán cho người khác sẽ bị từ chối.</p><button class="btn" type="submit">Gán mã đã xác minh</button></form></details>}</section>}
+@if(super){<section class="quick-card"><h2>Tạo trường</h2><form method="post" action="/admin/tenant"><AntiforgeryToken/><label>Mã trường (A–Z, 0–9, dấu -)<input name="code" required maxlength="32"/></label><label>Tên trường<input name="name" required maxlength="200"/></label><button class="btn" type="submit">Tạo trường</button></form><p>SAAS_SUPER_ADMIN chỉ cấp qua công cụ vận hành; không có nút tự nâng quyền.</p></section>}
+<details class="quick-card"><summary>Lịch sử thao tác gần nhất</summary>@foreach(var a in audit){<article><p>@a.At.ToString("u") · @a.Action · Người thao tác @a.ActorId</p><p>Lý do: @a.Reason</p><details><summary>Trước–sau</summary><pre>@a.Before</pre><pre>@a.After</pre></details></article>}</details>
+}else{<p role="alert">Không có quyền quản trị hoặc bộ lọc không hợp lệ. Chọn trường đang được cấp quyền rồi thử lại.</p>}</main>
+@code{
+ [CascadingParameter]public HttpContext Http{get;set;}=default!;
+ [SupplyParameterFromQuery(Name="q")]public string? Search{get;set;}
+ [SupplyParameterFromQuery(Name="state")]public string? State{get;set;}
+ [SupplyParameterFromQuery(Name="tenant")]public string? Tenant{get;set;}
+ List<Tkb.Security.Tenant> tenants=new();bool allowed,super;List<MemberRow> rows=new();List<AuditLog> audit=new();
+ protected override async Task OnInitializedAsync(){try{Guid? tenant=string.IsNullOrEmpty(Tenant)?null:Guid.Parse(Tenant);MembershipState? state=string.IsNullOrEmpty(State)?null:Enum.Parse<MembershipState>(State);rows=await Queries.Admin(Http.User,tenant,state,Search);var own=await Queries.Own(Http.User);super=own.SuperAdmin;audit=await Queries.Audit(Http.User);tenants=await Queries.TenantOptions(Http.User);allowed=true;}catch(Exception e)when(e is AccessDeniedException or FormatException or ArgumentException){}}
+}

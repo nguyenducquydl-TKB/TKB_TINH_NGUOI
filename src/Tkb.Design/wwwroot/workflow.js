@@ -1,0 +1,2 @@
+// Connection state only. No timetable, solver, authority, or secret in the browser.
+window.tkbWorkflow=(()=>{let listener;return{watch(reference){this.unwatch();listener=()=>reference.invokeMethodAsync('ConnectionChanged').catch(()=>{});addEventListener('offline',listener);addEventListener('online',listener);addEventListener('pageshow',listener);},unwatch(){if(listener){removeEventListener('offline',listener);removeEventListener('online',listener);removeEventListener('pageshow',listener);listener=null;}}};})();

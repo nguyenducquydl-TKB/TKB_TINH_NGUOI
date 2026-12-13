@@ -1,0 +1,75 @@
+@using Tkb.Data
+@using Tkb.Engine
+<h3>Ảnh hưởng của phương án</h3>
+<p>Đã so sánh lịch của @Value.Impacts.Length giáo viên trong tuần. Có @Value.Impacts.Count(p=>p.MovedLessons>0) giáo viên đổi vị trí tiết dạy.</p>
+<div class="tabs" aria-label="Chi tiết phương án"><button class="btn" aria-pressed="@(tab==0 ? "true" : "false")" @onclick="()=>tab=0">Thứ tự chuyển tiết</button><button class="btn" aria-pressed="@(tab==1 ? "true" : "false")" @onclick="()=>tab=1">Lịch trước và sau</button><button class="btn" aria-pressed="@(tab==2 ? "true" : "false")" @onclick="()=>tab=2">Kiểm định</button></div>
+<div hidden="@(tab!=2)"><p>Chỉ kiểm định dữ liệu và quy tắc đã khai báo trong tuần đã chốt; không tự xác nhận đủ toàn trường.</p><details><summary>Phạm vi đã kiểm tra</summary><ul>@foreach(var c in Value.Checks){<li>@c</li>}</ul></details>
+<p>Phân loại: @Value.Classification · K = @Value.MovedLessonIds.Length mã tiết. Thứ tự mục tiêu: @string.Join(" → ",Value.LexicographicObjective)</p>
+</div><div hidden="@(tab!=1)">
+@if(Moves.Length>0){
+ <h3>Các tiết cần đổi</h3>
+ <div class="quick-scroll" tabindex="0"><table><thead><tr><th>Giáo viên</th><th>Lớp · môn</th><th>Đang dạy</th><th>Đề xuất chuyển đến</th></tr></thead>
+ <tbody>@foreach(var move in Moves){<tr><th>@TeacherLabel(move.Source.TeacherId)</th><td>@Entity(Classes,move.Source.ClassId) · @Entity(Subjects,move.Source.SubjectId)</td><td>@Time(move.Source.From)</td><td>@Time(move.Destination.To)</td></tr>}</tbody></table></div>
+}
+<h3>Nguyện vọng nào được đáp ứng?</h3>
+<div class="quick-scroll" tabindex="0"><table>
+<thead><tr><th>Giáo viên</th><th>Nguyện vọng</th><th>Trước → sau</th><th>Kết quả</th></tr></thead>
+<tbody>@foreach(var r in Value.Requirements){
+ var rule=Draft?.Constraints.FirstOrDefault(c=>c.ConstraintId==r.ConstraintId);
+ <tr><th>@(r.TeacherId=="ALL"?"Cả trường":TeacherLabel(r.TeacherId))</th>
+ <td>@WishName(r,rule)<small>@(r.Strength=="hard"?"Bắt buộc":"Ưu tiên")</small></td>
+ <td>@r.Before → @r.After @Unit(r,rule)</td>
+ <td>@(r.After==0?"Đạt":r.After<r.Before?"Đã cải thiện, còn một phần":"Chưa đạt")</td></tr>
+}</tbody></table></div>
+<h3>Lịch của những giáo viên liên quan</h3>
+<p>Mỗi cặp số cho biết lịch trước và sau khi đổi. Tiết trống được tính giữa hai tiết dạy trong cùng buổi.</p><div class="quick-scroll" tabindex="0"><table><thead><tr><th>GV</th><th>Tiết di chuyển</th><th>Điểm bất lợi trước → sau</th><th>Tiết trống</th><th>Buổi một tiết</th><th>Liền trưa</th></tr></thead><tbody>@foreach(var p in Value.Impacts.Where(p=>p.Requested||p.MovedLessons>0||p.ScoreIncrease!=0)){<tr><th>@TeacherLabel(p.TeacherId) @(p.Requested?"· có nguyện vọng":"")</th><td>@p.MovedLessons</td><td>@p.Before.Score → @p.After.Score</td><td>@p.Before.Gaps → @p.After.Gaps</td><td>@p.Before.SingleSessions → @p.After.SingleSessions</td><td>@p.Before.LunchBridges → @p.After.LunchBridges</td></tr>}</tbody></table></div>
+</div><div hidden="@(tab!=2)">@if(Value.Validation is {Valid:true} validation){
+<p>Đã kiểm định lại từng tiết, yêu cầu và tác động từ dữ liệu gốc. Biên bản này chưa cấp quyền áp dụng hoặc xuất chính thức.</p>
+<details><summary>Biên bản kiểm định và phạm vi</summary><p>Validator: @validation.Binding.ValidatorVersion · Phiên dữ liệu: @validation.Binding.DatasetVersion.Revision</p><p>Mã phương án: @Short(validation.Binding.PlanHash) · Mã lệnh: @Short(validation.Binding.CommandHash) · Cấu hình: @Short(validation.Binding.PolicyHash)</p><ul>@foreach(var scope in validation.Coverage){<li>@scope</li>}</ul><p>Sửa dữ liệu, lệnh, phương án hoặc validator phải kiểm định lại.</p></details>
+}else{<p class="error">Chưa có biên bản kiểm định độc lập còn hiệu lực. Không dùng phương án này để duyệt.</p>}
+</div><div hidden="@(tab!=0)"><h3>Các bước GỠ/ĐẶT để rà soát</h3><p>Nhấp hoặc Enter/Space trên hàng để ghi nhớ đã xem. Màu xanh không xác nhận đã làm trên SKTB hay thực hiện trên bản nháp.</p><p>Thực hiện đúng thứ tự đã kiểm định, giữ riêng các tiết đang ở vùng tạm. Chỉ lịch cuối đủ tiết mới được đề nghị duyệt.</p><div class="quick-scroll" tabindex="0"><table><thead><tr><th>Bước</th><th>Thao tác</th><th>Mã tiết</th><th>GV / lớp / môn</th><th>Vị trí</th></tr></thead><tbody>@foreach(var a in Value.Steps.Skip(page*100).Take(100)){<tr tabindex="0" data-review-key="@($"candidate:{Value.Id}:{a.Step}")"><td>@a.Step<small data-review-label>Chưa đánh dấu xem</small></td><td>@a.Action</td><td>@a.LessonId</td><td>@TeacherLabel(a.TeacherId) / @Entity(Classes,a.ClassId) / @Entity(Subjects,a.SubjectId)</td><td>@Time(a.From??a.To)</td></tr>}</tbody></table></div>
+@if(Value.Steps.Length>100){<div class="quick-actions"><button class="btn" @onclick="Previous" disabled="@(page==0)">100 bước trước</button><span>Trang @(page+1) / @((Value.Steps.Length+99)/100)</span><button class="btn" @onclick="Next" disabled="@((page+1)*100>=Value.Steps.Length)">100 bước tiếp</button></div>}
+</div><div hidden="@(tab!=1)"><details><summary>Xem đủ chỉ số tác động</summary><div class="quick-scroll" tabindex="0" aria-label="Đủ chỉ số từng giáo viên"><table><thead><tr><th>GV</th><th>Buổi</th><th>Ngày</th><th>Khoảng trống lớn nhất</th><th>Khoảng trống ≥2</th><th>Ngày hai buổi</th><th>Chuỗi dạy dài nhất</th><th>Tiết thứ Bảy</th><th>Mong muốn có sẵn</th></tr></thead><tbody>@foreach(var p in Value.Impacts){<tr><th>@TeacherLabel(p.TeacherId)</th><td>@p.Before.TeachingSessions → @p.After.TeachingSessions</td><td>@p.Before.TeachingDays → @p.After.TeachingDays</td><td>@p.Before.MaxGapRun → @p.After.MaxGapRun</td><td>@p.Before.LongGapRuns → @p.After.LongGapRuns</td><td>@p.Before.SplitDays → @p.After.SplitDays</td><td>@p.Before.MaxRun → @p.After.MaxRun</td><td>@p.Before.SaturdayLessons → @p.After.SaturdayLessons</td><td>@p.SoftBefore → @p.SoftAfter</td></tr>}</tbody></table></div></details>
+</div>
+@code{
+ [Parameter] public CommandDraft? Draft { get; set; }
+ static string WishName(ConstraintOutcome outcome,CommandConstraint? rule) => rule?.GroupMetric switch {
+   "NO_GAPS"=>"Giảm tiết trống giữa buổi", "NO_SINGLE_SESSION"=>"Tránh buổi chỉ dạy một tiết",
+   "NO_LUNCH_BRIDGE"=>"Tránh dạy liền qua trưa",
+   _ when rule?.Type=="PLACE_LESSON"=>"Đặt đúng tiết vào giờ đã chọn",
+   _ when rule?.Type=="MAX_DAYS"=>$"Dạy tối đa {rule.Limit} ngày",
+   _ when rule?.Type=="MAX_PER_SESSION"=>$"Tối đa {rule.Limit} tiết mỗi buổi",
+   _ when rule?.Type=="MAX_RUN"=>$"Tối đa {rule.Limit} tiết liên tiếp",
+   _ when rule?.Type=="MAX_SESSIONS"=>$"Dạy tối đa {rule.Limit} buổi",
+   _ when rule?.Type is "MUST_FREE" or "AVOID_SLOT" => SlotWish(rule),
+   _ => CommandTypes.Label(outcome.Type)
+ };
+ static string SlotWish(CommandConstraint rule){
+   var days=rule.Days.Except(rule.ExceptDays).Order().ToArray();
+   string dayText=days.SequenceEqual(Enumerable.Range(2,6))?"cả tuần":string.Join(", ",days.Select(day=>$"thứ {day}"));
+   string sessions=string.Join(" và ",rule.Sessions.Select(s=>s=="AM"?"sáng":"chiều"));
+   return $"{(rule.Type=="MUST_FREE"?"Rảnh":"Tránh")} tiết {string.Join(", ",rule.Periods)} · {sessions} · {dayText}";
+ }
+ static string Unit(ConstraintOutcome outcome, CommandConstraint? rule) => (outcome.Type,rule?.GroupMetric) switch {
+   ("GROUP_SESSIONS","NO_SINGLE_SESSION")=>"buổi một tiết", ("GROUP_SESSIONS","NO_GAPS")=>"tiết trống",
+   ("GROUP_SESSIONS","NO_LUNCH_BRIDGE")=>"ngày dạy liền trưa", ("MAX_SESSIONS",_)=>"buổi vượt giới hạn",
+   ("MAX_MOVED_LESSONS",_)=>"tiết vượt giới hạn", ("GROUP_SESSIONS",_)=>"đơn vị vi phạm", _=>"tiết"
+ };
+ [Parameter,EditorRequired]public EngineCandidate Value{get;set;}=default!;
+ static string Short(string value)=>value.Length>16?value[..16]+"…":value;
+ [Parameter]public DataEntity[] Classes{get;set;}=[];
+ [Parameter]public DataEntity[] Subjects{get;set;}=[];
+ static string Entity(DataEntity[] catalog,string id)=>catalog.FirstOrDefault(e=>e.Id==id)?.Name??id;
+ [Parameter]public DataEntity[] Teachers{get;set;}=[];
+ string TeacherLabel(string id){var name=Teachers.FirstOrDefault(t=>t.Id==id)?.Name;return string.IsNullOrWhiteSpace(name)||name==id?id:$"{name} · {id}";}
+ (PlanStep Source,PlanStep Destination)[] Moves=[];
+ int tab=1,page;string? bound;
+ protected override void OnParametersSet(){
+  if(bound==Value.Id)return;
+  bound=Value.Id;page=0;
+  PlanOperationCompiler.TryRead(Value.Steps,out Moves,out _);
+ }
+ void Previous()=>page=Math.Max(0,page-1);
+ void Next()=>page=Math.Min((Value.Steps.Length-1)/100,page+1);
+ static string Time(Slot? t)=>t==null?"":$"Thứ {t.Day} {(t.Session=="AM"?"sáng":"chiều")} tiết {t.Period}";
+}

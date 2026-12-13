@@ -1,0 +1,41 @@
+name: Web Windows
+on:
+  push:
+    branches: [main]
+    tags: ['web-v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify Gmail access
+        run: dotnet run -c Release --project tests/GmailAccess
+      - name: Build Web and Worker
+        shell: pwsh
+        run: |
+          ./deploy/windows/Build.ps1 -Output "$env:RUNNER_TEMP/TKB-Tinh-Nguoi-Web"
+          Compress-Archive -Path "$env:RUNNER_TEMP/TKB-Tinh-Nguoi-Web" -DestinationPath TKB-Tinh-Nguoi-Web-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Web-Windows
+          path: TKB-Tinh-Nguoi-Web-Windows.zip
+  release:
+    if: startsWith(github.ref, 'refs/tags/web-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Web-Windows
+      - name: Publish package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" TKB-Tinh-Nguoi-Web-Windows.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "TKB Tình Người $GITHUB_REF_NAME" --notes "Gói Windows x64 gồm Web, Worker, Caddy và hướng dẫn triển khai."

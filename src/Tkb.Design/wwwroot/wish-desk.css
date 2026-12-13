@@ -1,0 +1,69 @@
+.command-panel .desk-mode {display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;margin:.4rem 0 1rem}
+.desk-mode button,.desk-actions button{font:inherit;cursor:pointer;color:var(--w-ink);border:1px solid var(--w-line);background:var(--w-card,transparent);border-radius:.5rem;padding:.35rem .7rem}
+.desk-mode [aria-pressed=true]{background:var(--w-soft,#dcefe8);border-color:var(--w-accent);font-weight:650}
+.desk-columns,.desk-work{display:grid;gap:1rem;align-items:start}
+.desk-columns{grid-template-columns:minmax(12rem,.75fr) minmax(0,1.5fr)}
+.desk-work{grid-template-columns:minmax(0,1.7fr) minmax(13rem,.85fr);margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--w-line)}
+.wish-desk h3{margin:0 0 .6rem;font-size:1.08rem}
+.wish-desk p{margin:.35rem 0 .65rem}
+.desk-roster,.desk-current,.desk-basket,.desk-wish-form{min-width:0}
+.wish-desk label{font-weight:600}
+.desk-roster input,.desk-wish-form select,.desk-wish-form input{width:100%;max-width:100%}
+.desk-people{margin:.5rem 0 .25rem;border:1px solid var(--w-line);border-radius:.5rem;max-height:12rem;overflow:auto}
+.desk-people .desk-teacher{display:flex;align-items:center;justify-content:space-between;gap:.5rem;width:100%;border:0;border-bottom:1px solid var(--w-line);padding:.45rem .65rem;color:var(--w-ink);background:transparent;text-align:start;cursor:pointer;font:inherit;line-height:1.32}
+.desk-people .desk-teacher:last-child{border-bottom:0}
+.desk-teacher small,.desk-basket small{display:block;font-size:.78rem;margin:.14rem 0;overflow-wrap:anywhere}
+.desk-people .desk-teacher:hover,.desk-people .desk-teacher:focus-visible{background:var(--w-soft)}
+.desk-people .desk-teacher[aria-pressed=true]{color:white;background:#155c51;box-shadow:inset .26rem 0 #98d3bc}
+.desk-people .desk-teacher[aria-pressed=true] small{color:#e0f3ec}
+.desk-person-count,.desk-basket h3 span{display:inline-block;min-width:1.5em;text-align:center;background:var(--w-soft);color:var(--w-ink);border-radius:1em;font-size:.85em}
+.desk-current-heading{display:flex;justify-content:space-between;align-items:center;gap:.7rem;flex-wrap:wrap}
+.desk-current-heading label{display:flex;gap:.4rem;align-items:center}
+.desk-current-heading select{width:auto}
+.desk-teacher-metrics{display:flex;gap:.3rem .8rem;flex-wrap:wrap;font-size:.87rem}
+.desk-blank{border:1px dashed var(--w-line);border-radius:.5rem;padding:2rem .85rem;text-align:center}
+.desk-wish-form fieldset{border:0;padding:0;margin:0;min-inline-size:0}
+.desk-fields{display:flex;flex-wrap:wrap;gap:.55rem;margin:.55rem 0}
+.desk-fields label{flex:1 1 8rem;min-width:0}
+.desk-owner,.desk-basket>p{font-size:.9rem}
+.desk-basket ol{padding:0;list-style:none;margin:.55rem 0}
+.desk-basket li{position:relative;overflow-wrap:anywhere;border:1px solid var(--w-line);border-radius:.55rem;padding:.55rem .7rem;margin-bottom:.45rem}
+.desk-basket li p{margin:.25rem 0;font-size:.93rem}
+.desk-actions{display:flex;gap:.4rem}
+.desk-actions button{font-size:.83rem}
+.desk-hint{color:var(--w-muted);font-size:.87rem}
+.desk-feedback{padding:.55rem .7rem;background:var(--w-soft);border-inline-start:3px solid var(--w-accent);border-radius:.3rem}
+.wish-desk .desk-inline-link{display:inline;padding:.15rem .25rem;border:0;background:transparent;color:var(--w-accent);font:inherit;text-decoration:underline;cursor:pointer}
+.wish-desk [id$="-title"],.readback h3,.search-panel h2{scroll-margin-top:6rem}
+.desk-wish-form fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem .75rem;align-items:start}
+.desk-wish-form fieldset>p,.desk-wish-form .quick-actions,.desk-wish-form .desk-fields{grid-column:1/-1}
+.desk-wish-form .desk-fields{margin:.2rem 0 .45rem}
+@media(max-width:780px){.desk-wish-form fieldset{grid-template-columns:1fr}}
+.wish-desk .desk-empty-slot{color:var(--w-muted,#5c716b);font-size:.9rem}
+@media(max-width:850px){.desk-columns{grid-template-columns:minmax(10rem,.8fr) minmax(0,1.7fr)}}
+@media(max-width:700px){.desk-columns,.desk-work{grid-template-columns:1fr}.desk-people{max-height:9rem}.desk-current .week-picker-mobile{display:grid}.desk-people .desk-teacher{min-height:2.7rem}.desk-work{row-gap:1.1rem}.desk-basket{grid-row:1}}
+
+
+.desk-wish-form fieldset>label{display:grid;gap:.22rem;margin:.3rem 0 .65rem}.desk-wish-form #desk-slot{min-width:0}.desk-wish-form legend{font-weight:650}
+
+.wish-desk .wish-days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;margin:.5rem 0}.wish-desk .wish-days label{display:flex;align-items:center;gap:.3rem}.wish-desk .wish-days input{width:auto;min-height:0}
+
+.search-results .decision-summary p{border-inline-start:3px solid var(--w-accent);padding:.4rem .75rem;margin:.25rem 0 .65rem;background:var(--w-soft);color:var(--w-ink)}
+.search-results .plan-choices{display:flex;gap:.45rem;flex-wrap:wrap}
+.search-results .plan-choices button[aria-pressed=true]{background:var(--w-accent);color:white}
+.move-directions .step-mark{display:inline-flex;align-items:center;gap:.4rem;font-size:.84rem;color:var(--w-muted);margin:.25rem 0}
+.move-directions .step-mark input,.combine-wishes input{width:auto}
+.desk-current :is(h2,h3,button,summary):focus-visible{outline:2px solid var(--w-accent);outline-offset:3px}
+.desk-current [tabindex="-1"]{scroll-margin-top:4.5rem}
+@media(max-width:650px){
+ .school-desk .desk-numbers>div{padding:.3rem .45rem}
+ .school-desk .desk-numbers dt{font-size:.75rem}
+ .school-desk .desk-numbers dd{font-size:1rem}
+ .plan-choices .btn{width:100%;text-align:start}
+}
+
+.desk-overview .desk-stat-toggle{display:none}
+@media(max-width:650px){
+ .school-desk .desk-overview .desk-stat-toggle{display:block;margin:.3rem auto}
+ .school-desk .desk-overview .desk-numbers:not(.stats-open){display:none}
+}

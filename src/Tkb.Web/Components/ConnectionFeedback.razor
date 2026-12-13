@@ -1,0 +1,15 @@
+@inject NavigationManager Navigation
+
+<div id="tkb-connecting" class="connection-notice" role="status">
+    <strong>Đang kết nối bàn làm việc…</strong>
+    <span class="connection-delayed">Nếu chờ lâu, kiểm tra cửa sổ MO_APP.cmd trên PC rồi <a href="@Navigation.Uri" data-enhance-nav="false">tải lại trang</a>.</span>
+</div>
+<div id="components-reconnect-modal" class="components-reconnect-hide connection-notice" role="alert">
+    <strong class="reconnect-pending">Đang kết nối lại với máy chạy TKB…</strong>
+    <strong class="reconnect-stopped">Phiên làm việc đã ngắt kết nối.</strong>
+    <span>Kiểm tra cửa sổ MO_APP.cmd trên PC. Khi app đang chạy, <a href="@Navigation.Uri" data-enhance-nav="false">tải lại bàn làm việc</a>.</span>
+</div>
+<div id="blazor-error-ui" class="connection-notice" role="alert" data-nosnippet>
+    <strong>Phiên làm việc đã bị gián đoạn.</strong>
+    <span><a href="@Navigation.Uri" class="reload" data-enhance-nav="false">Tải lại trang</a> để mở lại lịch đã lưu.</span>
+</div>

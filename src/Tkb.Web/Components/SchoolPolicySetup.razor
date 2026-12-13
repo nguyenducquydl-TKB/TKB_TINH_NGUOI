@@ -1,0 +1,54 @@
+@using Tkb.Security
+@using Tkb.Web.Security
+@inject SchoolPolicySetupService Setup
+@inject AuthenticationStateProvider Auth
+@if (needed) {
+<details class="desk-policy"><summary><strong>Xác nhận quy tắc của trường</strong><span>Cần hoàn tất trước khi tìm</span></summary><div>
+  <p>Với lịch này, chỉ đổi các tiết đang có trong cùng buổi, giữ các ô trống của lớp và bảo vệ cặp tiết liền nhau. Ở giờ hoạt động tập thể, lịch lớp xác định các lớp tham gia. Chọn giáo viên theo danh sách nhà trường đã đối chiếu.</p>
+  <div class="quick-fields"><label>Năm học<input @bind="year" placeholder="2026-2027"/></label><label>Học kỳ<select @bind="term"><option>1</option><option>2</option><option>3</option></select></label></div>
+  <div class="quick-fields"><label>Tiết cuối sáng<select @bind="morningEnd">@foreach(var p in Enumerable.Range(1,5)){<option value="@p">@p</option>}</select></label><label>Tiết đầu chiều<select @bind="afternoonStart">@foreach(var p in Enumerable.Range(1,5)){<option value="@p">@p</option>}</select></label></div>
+  @foreach(var a in Data.Activities){
+    <details><summary>@a.Label · thứ @a.Day · @TeacherWish.SessionName(a.Session) tiết @a.Period · @Roster(a.ActivityId).Count giáo viên đã chọn</summary>
+      <label>Thêm giáo viên tham gia<select @key="Roster(a.ActivityId).Count" value="" @onchange="e=>AddPerson(a.ActivityId,e)">
+        <option value="">Chọn giáo viên theo tên và mã</option>
+        @foreach(var t in Data.Teachers.OrderBy(t=>t.Name)){<option value="@t.Id" disabled="@(Roster(a.ActivityId).Contains(t.Id)||Data.Lessons.Any(l=>l.Week==a.Week&&l.TeacherId==t.Id&&l.Day==a.Day&&l.Session==a.Session&&l.Period==a.Period))">@t.Name · @t.Id</option>}
+      </select></label>
+      @foreach(var id in Roster(a.ActivityId).Order()){<div>@Data.Teachers.Single(t=>t.Id==id).Name · @id <button class="btn" type="button" @onclick="()=>RemovePerson(a.ActivityId,id)">Bỏ chọn</button></div>}
+    </details>
+  }
+  @if(Data.Activities.Length>0){<label><input type="checkbox" @bind="rostersReviewed"/> Tôi xác nhận danh sách giáo viên của từng hoạt động. Danh sách trống nghĩa là trường xác nhận chỉ giữ ô của lớp.</label>}
+  <label><input type="checkbox" @bind="accepted"/> Tôi đã đối chiếu lịch này. Trường áp dụng các quy tắc trên và không có ràng buộc bổ sung về phòng, thiết bị, đi lại, tiết khóa hoặc nguyện vọng riêng ngoài dữ liệu đã nhập.</label>
+  <button class="btn primary" disabled="@(!accepted || saving || (Data.Activities.Length>0 && !rostersReviewed))" @onclick="Save">Lưu quy tắc và mở tìm phương án</button>
+  <p>Nếu trường có quy tắc bổ sung, dùng cấu hình riêng của trường trước khi tìm.</p>
+</div></details>
+}
+@if(message.Length > 0){<p role="status">@message</p>}
+@code {
+    [Parameter,EditorRequired] public Tkb.Data.NormalizedData Data {get;set;}=default!;
+    int morningEnd=5,afternoonStart=1;bool rostersReviewed;
+    Dictionary<string,HashSet<string>> rosters=new();
+    HashSet<string> Roster(string id){if(!rosters.TryGetValue(id,out var set))rosters[id]=set=new();return set;}
+    void AddPerson(string id,ChangeEventArgs e){if(e.Value is string person && person.Length>0)Roster(id).Add(person);rostersReviewed=false;accepted=false;}
+    void RemovePerson(string id,string person){Roster(id).Remove(person);rostersReviewed=false;accepted=false;}
+    [Parameter] public string InitialYear {get;set;}="";
+    [Parameter] public string InitialTerm {get;set;}="";
+    [Parameter] public Guid DatasetId { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    string year="", term="1", message="";
+    bool accepted, needed, saving;
+    protected override async Task OnInitializedAsync() {
+        year=InitialYear;if(InitialTerm is "1" or "2" or "3")term=InitialTerm;
+        try { needed=await Setup.NeedsSetup((await Auth.GetAuthenticationStateAsync()).User); }
+        catch (AccessDeniedException) { needed=false; }
+        catch (InvalidDataException e) { needed=false; message=e.Message; }
+    }
+    async Task Save() {
+        if (!accepted || saving || (Data.Activities.Length>0 && !rostersReviewed)) return;
+        saving=true;
+        try {
+            await Setup.Initialize((await Auth.GetAuthenticationStateAsync()).User, DatasetId, year.Trim(), term,Data.Activities.ToDictionary(a=>a.ActivityId,a=>Roster(a.ActivityId).Order().ToArray()),morningEnd,afternoonStart);
+            needed=false; message="Đã lưu quy tắc của trường."; await OnSaved.InvokeAsync();
+        } catch (Exception e) { message=e is InvalidDataException or AccessDeniedException ? e.Message : "Chưa lưu được quy tắc. Kiểm tra cấu hình và tải lại trang."; }
+        finally { saving=false; }
+    }
+}

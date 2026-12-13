@@ -1,0 +1,31 @@
+.connection-notice {
+    position: fixed;
+    z-index: 1200;
+    bottom: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 2rem);
+    padding: .85rem 1.1rem;
+    border: 1px solid var(--w-accent);
+    border-radius: .6rem;
+    background: var(--w-panel);
+    color: var(--w-ink);
+    box-shadow: 0 .4rem 1.3rem #0003;
+}
+.connection-notice strong, .connection-notice span { display: block; }
+.connection-notice a { color: var(--w-accent); text-decoration: underline; }
+#tkb-connecting, #components-reconnect-modal, #blazor-error-ui { display: none; }
+body:has(.work-controls[disabled]) #tkb-connecting { display: block; }
+#tkb-connecting .connection-delayed {
+    visibility: hidden;
+    position: absolute;
+    animation: show-connection-help 0s 4s forwards;
+}
+@keyframes show-connection-help { to {visibility: visible; position: static;} }
+#components-reconnect-modal:is(.components-reconnect-show,.components-reconnect-failed,.components-reconnect-rejected,.components-reconnect-retrying) { display: block; }
+#components-reconnect-modal .reconnect-stopped { display: none; }
+#components-reconnect-modal:is(.components-reconnect-failed,.components-reconnect-rejected) .reconnect-stopped { display: block; }
+#components-reconnect-modal:is(.components-reconnect-failed,.components-reconnect-rejected) .reconnect-pending { display: none; }
+body:has(#components-reconnect-modal:not(.components-reconnect-hide)) #tkb-connecting,
+body:has(#blazor-error-ui[style*="display: block"]) #tkb-connecting { display: none; }

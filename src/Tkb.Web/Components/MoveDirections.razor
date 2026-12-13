@@ -1,0 +1,53 @@
+@using Tkb.Data
+@using Tkb.Engine
+@if(!readable){
+    <p role="alert">Các bước chưa khớp theo mã tiết. Cần kiểm định lại phương án.</p>
+}else if(Steps.Length>0){
+<section class="move-directions" aria-label="Hướng dẫn chỉnh trong phần mềm xếp lịch">
+    @if(singleClass){
+        <h3>Dời tiết trong lớp @Name(Classes, Steps[0].ClassId)</h3>
+        <ul class="move-lines">
+        @foreach(var move in moves){
+            <li><strong data-lesson-id="@move.Source.LessonId">@Name(Subjects,move.Source.SubjectId)</strong> · @Name(Teachers,move.Source.TeacherId)
+                <div><span>@Time(move.Source.From!)</span> <span aria-hidden="true">→</span> <span class="sr-only">chuyển đến</span> <strong>@Time(move.Destination.To!)</strong></div></li>
+        }
+        </ul>
+    }else{
+        <h3>Thứ tự gỡ và đặt tiết</h3>
+        @foreach(var group in groups){
+            @if(groups.Length>1){<h4>Nhóm @(Array.IndexOf(groups,group)+1) · bước @group[0].Step đến @group[^1].Step</h4>}
+            <ol class="move-lines ordered" start="@group[0].Step">
+            @foreach(var s in group){
+                <li><strong data-lesson-id="@s.LessonId">@(s.Action=="GỠ"?"Gỡ":"Đặt") @Name(Subjects,s.SubjectId) · lớp @Name(Classes,s.ClassId)</strong>
+                    <div>@Name(Teachers,s.TeacherId) · @Time((s.From??s.To)!)</div>
+                    <label class="step-mark"><input type="checkbox" checked="@marked.Contains(s.Step)" @onchange="()=>Mark(s.Step)" /> Đã đối chiếu bước @s.Step</label></li>
+            }
+            </ol>
+        }
+    }
+    <p class="desk-hint">Thực hiện các thay đổi này trong phần mềm xếp thời khóa biểu của trường.</p>
+</section>}
+@code{
+    [Parameter,EditorRequired] public PlanStep[] Steps {get;set;}=[];
+    [Parameter] public DataEntity[] Classes {get;set;}=[];
+    [Parameter] public DataEntity[] Subjects {get;set;}=[];
+    [Parameter] public DataEntity[] Teachers {get;set;}=[];
+    readonly HashSet<int> marked=[];
+    string stepSignature="";
+    void Mark(int index){if(!marked.Add(index))marked.Remove(index);}
+    bool singleClass,readable;
+    (PlanStep Source,PlanStep Destination)[] moves=[];
+    PlanStep[][] groups=[];
+    protected override void OnParametersSet(){
+        string next=string.Join("|",Steps.Select(s=>(s.Step,s.Action,s.LessonId,s.From,s.To).ToString()));
+        if(stepSignature!=next){marked.Clear();stepSignature=next;}
+        readable=PlanOperationCompiler.TryRead(Steps,out moves,out groups);
+        singleClass=Steps.Length>0 && Steps.All(s=>s.ClassId==Steps[0].ClassId);
+    }
+    static string Name(DataEntity[] catalog,string id){
+        var entity=catalog.FirstOrDefault(item=>item.Id==id);
+        return entity==null?id:catalog.Any(x=>x.Id!=id&&StringComparer.OrdinalIgnoreCase.Equals(x.Name,entity.Name))?$"{entity.Name} · {id}":entity.Name;
+    }
+    static string Time(Slot s)=>$"Thứ {s.Day}, {(s.Session=="AM"?"sáng":"chiều")} tiết {s.Period}";
+}
+

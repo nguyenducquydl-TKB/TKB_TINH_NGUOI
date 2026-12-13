@@ -1,0 +1,18 @@
+@using Tkb.Web.Security
+@using Tkb.Engine
+@if(Selected is {} step){
+<h3>Lịch đang đặt: GV @step.TeacherName và lớp @step.ClassId</h3><p>Hai góc nhìn cùng một bản nháp. Tiết giữ tạm chưa xuất hiện trên lưới.</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem">
+@foreach(bool teacherView in new[]{true,false}){
+<div class="quick-scroll" tabindex="0"><table><caption>@(teacherView?"Theo giáo viên":"Theo lớp")</caption><thead><tr><th>Thứ/buổi/tiết</th><th>@(teacherView?"Lớp":"GV")</th><th>Môn</th><th>Vị trí đang xét</th></tr></thead><tbody>
+@foreach(var l in Value.Placements.Where(l=>teacherView?l.TeacherId==step.TeacherId:l.ClassId==step.ClassId).OrderBy(l=>l.Day).ThenBy(l=>l.Session).ThenBy(l=>l.Period)){
+<tr><td>Thứ @l.Day · @(l.Session=="AM"?"sáng":"chiều") · @l.Period</td><td>@(teacherView?l.ClassId:l.TeacherId)</td><td>@l.SubjectId</td><td>@Mark(l,step)</td></tr>
+}</tbody></table></div>
+}</div>
+}
+@code{
+ [Parameter,EditorRequired]public WorkflowView Value{get;set;}=default!;
+ [Parameter]public Guid? SelectedId{get;set;}
+ WorkflowStep? Selected=>Value.Steps.FirstOrDefault(s=>s.StepId==SelectedId);
+ static string Mark(LessonPlacement l,WorkflowStep s){var t=new Slot(l.Day,l.Session,l.Period);return t==s.From?"Nguồn":t==s.To?"Đích":l.LessonId==s.LessonId?"Tiết đang chọn":"";}
+}

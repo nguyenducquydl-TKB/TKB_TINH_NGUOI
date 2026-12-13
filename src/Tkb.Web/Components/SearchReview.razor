@@ -1,0 +1,187 @@
+@inject PlanWorkflow Workflow
+@inject NavigationManager Navigation
+@using Tkb.Data
+@using Tkb.Engine
+@using Tkb.Security
+@using Tkb.Web.Security
+@implements IDisposable
+@inject CommandService Commands
+@inject CommandSearch Search
+@inject AuthenticationStateProvider Authentication
+<section class="search-panel" aria-label="Tìm và xem gợi ý đổi tiết">
+@if(output?.Search is { } report){
+<div class="quick-card search-results" aria-labelledby="move-result-title">
+<h2 id="move-result-title" tabindex="-1" @ref="resultHeading">Gợi ý đổi tiết</h2>
+@if(output.GroupRules.Length>0 && Command!=null){<details class="group-scope" open><summary>Đang xét chung @output.GroupRules.Length điều kiện</summary><ul>@foreach(var rule in output.GroupRules){<li>@CommandTypes.Describe(rule,Command.Draft.Scope,Data,Command.Draft.Calendar)</li>}</ul></details>}
+@{var notice=SearchNotice.Describe(report,Plan);}
+<p role="status"><strong>@notice.Title</strong> · @notice.Detail</p>
+<p class="search-ending">@notice.Reason Đã giữ @notice.Kept phương án đạt kiểm định.</p>
+@if(report.Alternatives.Length>0 && Plan is {Validation.Valid:true} chosen && report.Termination is not ("INPUT_BLOCKED" or "ERROR" or "MODEL_INVALID" or "STALE" or "WORKER_UNAVAILABLE" or "INTERRUPTED")){
+    <p>Phương án đầu là lịch khả thi tốt nhất đã tìm theo thứ tự đề xuất để trường xác nhận. Xét lần lượt mức đạt các ưu tiên đã chốt, số tiết dời, số người đổi, rồi số buổi một tiết, tiết trống và buổi dạy giảm cho đồng nghiệp.</p>
+    @if(report.SolverStatus=="OPTIMAL" && report.Evidence is {} evidence && evidence.Proofs.LastOrDefault() is {Exhausted:true,FeasibleWithinScope:true} proof){
+        <details class="optimality-scope"><summary>Phạm vi chứng minh của bộ giải</summary>
+        <p>Bộ giải đã vét hết vùng @proof.Scope.VariableLessons tiết, giữ cố định @proof.Scope.FixedLessons tiết và cho dời tối đa @proof.Scope.K tiết. Giá trị mục tiêu theo cấp ưu tiên, số tiết dời và số người đổi là @string.Join(" → ",evidence.BestObjective).</p>
+        <p>Mã mô hình và phạm vi đã kiểm <code>@proof.ModelHash</code>.</p></details>
+    }
+    @if(report.Alternatives.Length>1){
+    <div class="plan-choices" aria-label="Chọn phương án">@foreach(var (item,i) in report.Alternatives.Select((item,i)=>(item,i))){
+        <button class="btn" type="button" data-plan-id="@item.Id" aria-pressed="@(item.Id==chosen.Id?"true":"false")" @onclick="()=>Select(item.Id)">@(item.SearchStyle==""?$"Phương án {i+1}":item.SearchStyle) · @item.MovedLessonIds.Length tiết · @item.Objective.AffectedTeachers giáo viên · @item.Steps.Select(s=>s.ClassId).Distinct().Count() lớp · @RegionalChoice.BenefitText(item)</button>
+    }</div>}
+    @if(report.Alternatives.Length==1 && chosen.SearchStyle!=""){<p>@chosen.SearchStyle · @chosen.MovedLessonIds.Length tiết dời</p>}
+    @foreach(var gap in chosen.Validation!.Independent!.Coverage.Where(v=>v.Status=="NOT_CHECKED")){
+        <p class="desk-hint">@IndependentVerifier.MissingDetail(gap.Dimension)</p>
+    }
+    <div class="decision-summary">
+    @foreach(var t in chosen.Impacts.Where(t=>t.MovedLessons>0 && (t.After.Gaps<t.Before.Gaps || t.After.SingleSessions<t.Before.SingleSessions || t.After.LunchBridges<t.Before.LunchBridges || t.After.TeachingSessions<t.Before.TeachingSessions))){
+       <p><strong>@Person(t.TeacherId)</strong> · @string.Join(" · ", Benefits(t))</p>
+    }
+    @foreach(var requirement in chosen.Requirements.Where(r=>r.Type=="PLACE_LESSON")){
+        var draft=report.Batch?.Weeks.FirstOrDefault()?.Composite?.Draft??Command?.Draft;
+        var rule=draft?.Constraints.FirstOrDefault(c=>c.ConstraintId==requirement.ConstraintId);
+        if(rule!=null){foreach(var id in rule.LessonIds){
+          var dest=chosen.Placements.First(l=>l.LessonId==id);
+          <p><strong>@Person(dest.TeacherId)</strong> · @Data.Subjects.First(x=>x.Id==dest.SubjectId).Name lớp @Data.Classes.First(x=>x.Id==dest.ClassId).Name · sau đổi: @Time(new Slot(dest.Day,dest.Session,dest.Period))</p>
+        }}
+    }
+    </div>
+    <FinalSchedulePreview @key="chosen.PlanHash" Report="chosen.Validation!" Final="chosen.Placements" Steps="chosen.Steps" Teachers="Data.Teachers" Classes="Data.Classes" Subjects="Data.Subjects"/>
+    <MoveDirections @key="chosen.Id" Steps="chosen.Steps" Teachers="Data.Teachers" Classes="Data.Classes" Subjects="Data.Subjects"/>
+    <details class="plan-evidence"><summary>Ảnh hưởng đến giáo viên và kiểm định</summary>
+      @if(ShowDiagnostics){<SearchConclusionView Value="report" Teachers="Data.Teachers" Classes="Data.Classes" Subjects="Data.Subjects"/>}
+      <PlanDetails Teachers="Data.Teachers" Classes="Data.Classes" Subjects="Data.Subjects" Draft="Command?.Draft" Value="chosen" @key="chosen.Id"/>
+    </details>
+    <button class="btn" @onclick="CreateDraft" disabled="@(running||job==null||output?.Conclusion!="FOUND_FEASIBLE")">Lưu phương án để rà soát</button>
+}else{
+ @if(report.Batch is {} batch){@foreach(var week in batch.Weeks){<p>Tuần @week.Week · @(week.Status=="VALID_SOLUTION"?"Đã kiểm đủ các nguyện vọng":week.Status=="INTENT_UNRESOLVED"?"Cần kiểm tra lại các nguyện vọng đã ghép.":week.Search==null?"Chưa có lịch chung được xác nhận.":SearchNotice.Describe(week.Search).Title)</p>}}
+ @if(report.InfeasibilityProven){<p>Những tiết ngoài vùng này vẫn giữ nguyên. Cần thay đổi phạm vi hoặc nguyện vọng để thử hướng khác.</p>}
+ @if(report.Conclusion!="NO_CHANGE_NEEDED" && !ResumeId.HasValue && EditWishes.HasDelegate){<button class="btn" disabled="@running" @onclick="()=>EditWishes.InvokeAsync()">Xem lại nguyện vọng</button>}
+ @if(ShowDiagnostics){<details class="plan-evidence"><summary>Chi tiết kiểm tra</summary><SearchConclusionView Value="report" Teachers="Data.Teachers" Classes="Data.Classes" Subjects="Data.Subjects"/></details>}
+}
+<details><summary>Góp ý về kết quả</summary>
+<label>Nội dung<select @bind="feedbackCategory"><option value="PARSER">Cách hiểu yêu cầu</option><option value="PLAN_QUALITY">Chất lượng phương án</option><option value="UI">Cách hiển thị</option></select></label>
+<label>Nhận xét<select @bind="feedbackReason"><option value="CLEAR">Rõ ràng</option><option value="WRONG_INTENT">Chưa đúng nguyện vọng</option><option value="TOO_MANY_MOVES">Quá nhiều tiết phải chuyển</option><option value="UNHELPFUL">Khó sử dụng</option><option value="CONFUSING">Khó hiểu</option><option value="OTHER">Khác</option></select></label>
+<button class="btn" @onclick='()=>Feedback("ACCEPT")'>Phù hợp</button><button class="btn" @onclick='()=>Feedback("REJECT")'>Chưa phù hợp</button></details>
+</div>}else if(output!=null && progress is {} done && done.State is not ("QUEUED" or "RUNNING" or "STOPPING")){
+<div class="quick-card search-results" role="status"><strong>@Label(done.State)</strong><p>Đã giữ 0 phương án đạt kiểm định.</p></div>
+}
+@if(stopReceipt.Length>0){<p class="stop-receipt" role="status">@stopReceipt</p>}
+@BeforeSearch
+@if(running || (Command!=null && !ResumeId.HasValue) || message.Length>0 && Command!=null){
+<div class="quick-card search-controls">
+@if(running){<h2 id="search-title" tabindex="-1" @ref="searchHeading">Đang tìm phương án</h2>
+ <p role="status">@(progress?.State=="QUEUED"?"Đang chờ tới lượt.":"Đang đối chiếu lịch của giáo viên và các lớp liên quan.") @(progress==null?"":$"{progress.ElapsedSeconds:0} giây · {progress.FeasibleCount} phương án đã kiểm tra")</p>
+ <button class="btn" @onclick="Stop" disabled="@(stopping||!job.HasValue)">@(stopping?"Đang dừng…":"Dừng tìm kiếm")</button>
+ @if(job.HasValue&&!ResumeId.HasValue){<a href="@($"/luot-tim/{job}")">Mở lại lượt tìm này</a>}
+}else if(Command!=null && output==null && !ResumeId.HasValue && !AutoStart.HasValue){
+ <button class="btn primary" @onclick="Start">Tìm phương án</button>
+}
+@if(!running && !ResumeId.HasValue && output?.Search!=null){
+ <details class="combine-wishes"><summary>Ghép với nguyện vọng đã xác nhận</summary>
+ <button type="button" class="btn" @onclick="LoadOthers">Chọn nguyện vọng cùng tuần</button>
+ @if(others!=null){@foreach(var c in others){
+  <label class="quick-confirm"><input type="checkbox" checked="@picked.Contains(c.ConfirmedCommandId)" @onchange="()=>Toggle(c.ConfirmedCommandId)" />@string.Join(" ",c.Draft.Constraints.Select(rule=>CommandTypes.Describe(rule,c.Draft.Scope,Data,c.Draft.Calendar)))</label>
+ }
+ @if(others.Length==0){<p>Chưa có yêu cầu khác trong phiên làm việc này.</p>}
+ else{<button type="button" class="btn primary" @onclick="StartBatch" disabled="@(picked.Count==0||picked.Count>=20)">Tìm cho cả nhóm · lượt mới</button>}}
+ </details>
+}
+<p role="status" aria-live="polite">@message</p>
+</div>}
+</section>
+@code {
+ [Parameter] public Guid? ResumeId{get;set;}
+ [Parameter] public RenderFragment? BeforeSearch {get;set;}
+ [Parameter]public bool ShowDiagnostics{get;set;}
+ [Parameter]public Guid? AutoStart{get;set;}
+ [Parameter]public EventCallback EditWishes{get;set;}
+ Guid? started;
+ string stopReceipt="";
+ string feedbackCategory="PLAN_QUALITY",feedbackReason="CLEAR";
+ Guid[]? batchIds;
+ ConfirmedCommand[]? others;
+ readonly HashSet<Guid> picked=new();
+ string Person(string id)=>Data.Teachers.FirstOrDefault(t=>t.Id==id) is {} teacher?(Data.Teachers.Count(t=>t.Name==teacher.Name)>1?$"{teacher.Name} ({teacher.Id})":teacher.Name):id;
+ static IEnumerable<string> Benefits(TeacherImpact t){
+  if(t.After.Gaps<t.Before.Gaps)yield return $"tiết trống {t.Before.Gaps} → {t.After.Gaps}";
+  if(t.After.SingleSessions<t.Before.SingleSessions)yield return $"buổi chỉ một tiết {t.Before.SingleSessions} → {t.After.SingleSessions}";
+  if(t.After.LunchBridges<t.Before.LunchBridges)yield return $"ngày dạy nối trưa {t.Before.LunchBridges} → {t.After.LunchBridges}";
+  if(t.After.TeachingSessions<t.Before.TeachingSessions)yield return $"buổi dạy {t.Before.TeachingSessions} → {t.After.TeachingSessions}";
+ }
+ async Task LoadOthers(){if(Command==null || running)return;var current=Command;try{var rows=await Commands.OtherConfirmed(await User(),current);if(Command==current)others=rows;}catch{message="Chưa tải được nguyện vọng. Kiểm tra lại phiên làm việc.";}}
+ void Toggle(Guid id){if(!picked.Add(id))picked.Remove(id);}
+ async Task StartBatch(){if(Command==null||running||picked.Count is <1 or >19)return;
+  batchIds=picked.Append(Command.ConfirmedCommandId).Distinct().ToArray();await Start();}
+ async Task Feedback(string decision){if(job==null)return;try{await Search.Feedback(await User(),new(job.Value,feedbackCategory,decision,feedbackReason,""));message="Đã ghi nhận phản hồi; không tự thay quy tắc.";}catch{message="Chưa lưu được phản hồi hoặc phiên đã đổi.";}}
+ [Parameter,EditorRequired]public NormalizedData Data{get;set;}=default!;
+ [Parameter]public ConfirmedCommand? Command{get;set;}
+ [Parameter]public EventCallback<bool> OnRunningChanged{get;set;}
+ ElementReference searchHeading,resultHeading;
+ bool focusResult;
+ bool focusSearch;
+ protected override async Task OnAfterRenderAsync(bool firstRender){
+   if(firstRender && ResumeId.HasValue){await Poll(ResumeId);return;}
+   if(!ResumeId.HasValue && AutoStart.HasValue && AutoStart==bound && started!=bound){
+      started=bound;await Start();return;
+   }
+   if(focusResult && output?.Search!=null){focusResult=false;await resultHeading.FocusAsync();return;}
+   if(focusSearch && running){focusSearch=false;await searchHeading.FocusAsync();}
+ }
+ Guid? bound,job;bool running,stopping;string selected="",message="";JobView? progress;CommandSearchResult? output;
+ CancellationTokenSource? polling;bool disposed;
+ EngineCandidate? Plan=>output?.Search?.Alternatives.FirstOrDefault(p=>p.Id==selected)??output?.Search?.Alternatives.FirstOrDefault();
+ protected override void OnParametersSet(){
+   if(bound==Command?.ConfirmedCommandId)return;
+   bound=Command?.ConfirmedCommandId;focusSearch=Command!=null;focusResult=false;
+   polling?.Cancel();
+   stopReceipt="";job=null;output=null;progress=null;selected="";batchIds=null;others=null;picked.Clear();started=null;
+   message=Command==null?"Xác nhận danh sách nguyện vọng trước khi tìm.":"";
+ }
+ async Task<System.Security.Claims.ClaimsPrincipal> User()=> (await Authentication.GetAuthenticationStateAsync()).User;
+ Task Start()=>Poll(null);
+ async Task Poll(Guid? resume){
+   if(Command is not {} confirmed || running)return;
+   var fresh=job!=null||batchIds!=null;running=true;stopping=false;stopReceipt="";output=null;progress=null;selected="";job=null;
+   using var cancellation=new CancellationTokenSource();
+   polling=cancellation;
+   bool Current()=>!disposed && !cancellation.IsCancellationRequested && bound==confirmed.ConfirmedCommandId;
+   var extra=batchIds;
+   try{
+     await OnRunningChanged.InvokeAsync(true);
+     if(!Current())return;
+     var user=await User();
+     var accepted=resume.HasValue?new SearchAcceptance(resume.Value,confirmed.ConfirmedCommandId,confirmed.ContentHash):await Search.Enqueue(user,confirmed.ConfirmedCommandId,"ADAPTIVE",extra,fresh,"HYBRID");
+     if(!Current())return;
+     job=accepted.JobId;message="Đang tìm phương án cho các nguyện vọng đã xác nhận.";StateHasChanged();
+     using var timer=new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+     while(Current() && await timer.WaitForNextTickAsync(cancellation.Token)){
+       var next=await Search.Progress(user,accepted.JobId);
+       if(!Current())break;
+       bool finished=next.State is not ("QUEUED" or "RUNNING" or "STOPPING");
+       if(next.FeasibleCount>0 || finished){
+         var result=await Search.Result(user,accepted.JobId);
+         if(!Current())break;
+         if(result.ConfirmedHash!=confirmed.ContentHash)throw new InvalidDataException("Kết quả thuộc một yêu cầu khác. Xác nhận lại danh sách nguyện vọng.");
+         output=result;
+       }
+       progress=next;message=finished && output?.Search!=null?"":Label(next.State);focusResult=finished && output?.Search!=null;StateHasChanged();
+       if(finished)break;
+     }
+   }catch(OperationCanceledException) when(cancellation.IsCancellationRequested){}
+   catch(Exception e){if(Current()){output=null;message=e is AccessDeniedException or InvalidDataException or EngineInputException?e.Message:"Chưa lấy được kết quả. Kiểm tra kết nối và thử lại.";}}
+   finally{running=false;stopping=false;polling=null;if(!disposed){await OnRunningChanged.InvokeAsync(false);if(!disposed)StateHasChanged();}}
+ }
+ async Task Stop(){
+   if(job is not {} id || !running || stopping)return;
+   stopping=true;
+   try {
+     bool accepted=await Search.Stop(await User(),id);
+     if(job!=id || disposed)return;
+     stopReceipt=accepted?"Máy chủ đã nhận yêu cầu dừng.":"Lượt tìm đã kết thúc trước khi máy chủ nhận yêu cầu dừng.";
+   }catch(Exception e){message=e is AccessDeniedException?e.Message:"Chưa gửi được yêu cầu dừng. Kiểm tra lại kết nối.";stopping=false;}
+ }
+ async Task CreateDraft(){if(job==null||Plan==null||running)return;try{var v=await Workflow.Create(await User(),new(job.Value,Plan.Id));Navigation.NavigateTo($"/ban-nhap/{v.Id}");}catch(Exception e){message=e is AccessDeniedException or WorkflowConflict or InvalidDataException?e.Message:"Chưa tạo được bản nháp. Đồng bộ lại lượt tìm.";}}
+ void Select(string id)=>selected=id;
+ static string Time(Slot? t)=>t==null?"":$"Thứ {t.Day} {(t.Session=="AM"?"sáng":"chiều")} tiết {t.Period}";
+ static string Label(string s)=>s switch{"QUEUED"=>"Đang chờ tới lượt","RUNNING"=>"Đang tìm — chưa kết luận","STOPPING"=>"Đang dừng","CANDIDATE"=>"Có phương án khả thi để rà soát; chưa áp dụng","STOPPED"=>"Đã dừng — chưa kết luận đã giải quyết","TIMEOUT"=>"Hết thời gian — chưa kết luận đã giải quyết","NODE_LIMIT"=>"Hết ngân sách trạng thái — chưa kết luận đã giải quyết","INTERRUPTED"=>"Worker hoặc kết nối tiến trình bị gián đoạn","WORKER_UNAVAILABLE"=>"Hết thời gian chờ worker; chưa chạy tìm","STALE"=>"Dữ liệu, cấu hình hoặc quyền đã đổi; kết quả không còn hiệu lực","NO_CHANGE"=>"Chưa cần đổi theo bản chốt; chưa khẳng định tối ưu","INPUT_BLOCKED"=>"Thiếu dữ liệu đã xác nhận. Kiểm tra hồ sơ lịch và quy tắc của trường.","ERROR"=>"Lỗi bộ giải. Lượt tìm kết thúc trước khi xác nhận phương án.","NO_RESULT"=>"Chưa tìm được phương án khả thi; không kết luận vô nghiệm",_=>"Lượt tìm chưa hoàn tất hợp lệ"};
+ public void Dispose(){disposed=true;polling?.Cancel();}
+}

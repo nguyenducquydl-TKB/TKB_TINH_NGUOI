@@ -1,0 +1,150 @@
+@using Tkb.Data
+@using Tkb.Security
+@using Tkb.Web.Security
+@inject CommandService Commands
+
+@inject AuthenticationStateProvider Authentication
+@inject WishAi Ai
+@inject SchoolConfigurations Schools
+<section class="quick-card command-panel">
+<header class="desk-command-bar"><h2>Giáo viên và nguyện vọng</h2>
+<div class="desk-mode" aria-label="Cách lập yêu cầu">
+ <button type="button" aria-pressed="@(!customMode?"true":"false")" disabled="@(Disabled||working)" @onclick="()=>SwitchMode(false)">Chọn trên lịch</button>
+ <button type="button" aria-pressed="@(customMode?"true":"false")" disabled="@(Disabled||working)" @onclick="()=>SwitchMode(true)">Soạn bằng văn bản</button>
+</div></header>
+<div hidden="@customMode">
+<TeacherWishDesk @ref="desk" Data="Data" Calendar="deskCalendar" Disabled="@(Disabled||working)" Prepared="@(draft!=null&&!dirty&&!customMode)" OnPrepare="PrepareWishes" OnEdited="DeskEdited" OnTeacherChanged="RememberTeacher">
+ <BelowTimetable>@if(!customMode){@ReviewArea}</BelowTimetable>
+</TeacherWishDesk>
+</div>
+@if(customMode){<section class="custom-request">
+<div class="quick-fields"><label for="text-teacher">Giáo viên<select id="text-teacher" @bind="textTeacher" disabled="@(Disabled||working)">
+ <option value="">Chọn giáo viên</option>@foreach(var t in Data.Teachers.OrderBy(t=>t.Name,StringComparer.CurrentCultureIgnoreCase)){<option value="@t.Id">@t.Name · @t.Id</option>}</select></label>
+ <button type="button" class="btn" disabled="@(Disabled||working||textTeacher=="")" @onclick="InsertTextTeacher">Chèn mã vào mô tả</button></div>
+<label for="command-source">Mô tả nguyện vọng</label><textarea id="command-source" rows="3" maxlength="2000" @bind="source" @bind:after="SourceChanged" disabled="@Disabled" placeholder="Ví dụ: GV001 cần rảnh tiết 1 sáng thứ Hai, tuần 4"></textarea>
+
+<label>Tuần áp dụng<input @bind="weeks" @bind:after="FieldChanged" disabled="@Disabled" placeholder="Ví dụ 4"/></label><label class="quick-confirm"><input type="checkbox" @bind="weeksChecked" @bind:after="FieldChanged" disabled="@Disabled"/>Tôi đã kiểm tra tuần áp dụng.</label>
+@if(Ai.Enabled){<details><summary>Phân tích bằng AI</summary><p>Khi bật, câu đã thay tên và mã giáo viên sẽ được gửi đến nhà cung cấp AI. Chỉ nhập thông tin cần cho yêu cầu đổi tiết.</p>
+<label class="quick-confirm"><input type="checkbox" @bind="useAi" disabled="@(Disabled||!Ai.Enabled)"/>Nhờ AI đề xuất cách hiểu câu đã thay tên/mã</label></details>}
+<button class="btn" @onclick="Analyze" disabled="@(Disabled||working||string.IsNullOrWhiteSpace(source))">Phân tích câu gốc</button><button class="btn" @onclick="Add" disabled="@(Disabled||working)">Thêm yêu cầu thủ công</button>
+</section>}
+@if(customMode&&rows.Count>0){<details class="constraint-editor"><summary>Sửa yêu cầu, ngoại lệ và thời hạn (@rows.Count)</summary><p>Không có thay đổi nào được đưa vào lượt tìm đang chạy. Sửa bất kỳ trường nào làm bản chốt cũ hết hiệu lực.</p>
+@foreach(var row in rows){<fieldset class="quick-card" disabled="@(Disabled||working)"><legend>Yêu cầu @(rows.IndexOf(row)+1)</legend><div class="quick-fields">
+<label>Loại<select @bind="row.Type" @bind:after="FieldChanged">@foreach(var type in CommandTypes.All){<option value="@type">@CommandTypes.Label(type)</option>}@if(!CommandTypes.All.Contains(row.Type)){<option value="@row.Type">Ngoài khả năng</option>}</select></label>
+<label>Mã GV (phẩy ngăn cách)<input @bind="row.Teachers" @bind:after="FieldChanged" list="command-teachers"/></label>
+<label>Ngày (2–7)<input @bind="row.Days" @bind:after="FieldChanged"/></label>
+<label>Buổi<select @bind="row.Sessions" @bind:after="FieldChanged"><option value="">Chưa rõ</option><option value="AM">Sáng</option><option value="PM">Chiều</option><option value="AM,PM">Cả hai</option></select></label>
+<label>Tiết (1–5)<input @bind="row.Periods" @bind:after="FieldChanged"/></label>
+<label>Từ ngày (yyyy-MM-dd)<input type="date" @bind="row.From" @bind:after="FieldChanged"/></label><label>Đến ngày (yyyy-MM-dd)<input type="date" @bind="row.To" @bind:after="FieldChanged"/></label>
+<label>Trừ ngày<input @bind="row.ExceptDays" @bind:after="FieldChanged"/></label>
+<label>Mức<select @bind="row.Strength" @bind:after="FieldChanged"><option value="unspecified">Chưa rõ</option><option value="hard">Bắt buộc</option><option value="soft">Ưu tiên</option></select></label>
+<label>Nhóm ưu tiên (1–100; số lớn trước)<input type="number" min="1" max="100" @bind="row.Weight" @bind:after="FieldChanged" disabled="@(row.Strength!="soft")"/></label>
+<label>Giới hạn theo yêu cầu<input type="number" min="0" @bind="row.Limit" @bind:after="FieldChanged"/></label>
+<label>Tiêu chí gom<select @bind="row.Metric" @bind:after="FieldChanged"><option value="">Chưa chọn / không dùng</option><option value="NO_SINGLE_SESSION">Không buổi một tiết</option><option value="NO_LUNCH_BRIDGE">Không đồng thời tiết cuối sáng và đầu chiều</option><option value="NO_GAPS">Không khoảng trống giữa tiết</option></select></label>
+<label>Mã tiết giữ nguyên<input @bind="row.Lessons" @bind:after="FieldChanged"/></label>
+</div><label>Đoạn câu gốc làm căn cứ<input @bind="row.Evidence" @bind:after="FieldChanged"/></label><button class="btn" @onclick="()=>Remove(row)">Xóa yêu cầu này</button></fieldset>}
+<datalist id="command-teachers">@foreach(var t in Data.Teachers){<option value="@t.Id">@t.Name</option>}</datalist>
+<details><summary>Tra mã tiết cần giữ</summary>@foreach(var l in Data.Lessons.Where(l=>ParseNumbers(weeks).Contains(l.Week)).Take(100)){<p>@l.LessonId · @l.TeacherId / @l.ClassId / @l.SubjectId · thứ @l.Day @l.Session tiết @l.Period</p>}<p>Hiển thị tối đa 100 mã đầu của phạm vi tuần.</p></details>
+<button class="btn" @onclick="Save" disabled="@(Disabled||working)">Lưu bản nháp mới và kiểm tra</button></details>
+}
+@if(customMode){@ReviewArea}
+</section>
+@code{
+ [Parameter]public bool ShowDiagnostics{get;set;}
+ [Parameter] public ConfirmedCommand? ConfirmedForSearch {get;set;}
+ [Parameter] public EventCallback<bool> OnSearching {get;set;}
+ RenderFragment ReviewArea=>@<div class="wish-review-area"><SearchReview ShowDiagnostics="ShowDiagnostics" AutoStart="autoStart" EditWishes="EditRequest" Data="Data" Command="ConfirmedForSearch" OnRunningChanged="OnSearching" BeforeSearch="ReviewControls"/></div>;
+ RenderFragment ReviewControls=>@<div class="wish-readback">
+@if(draft!=null){<section class="readback"><h3 tabindex="-1" @ref="reviewHeading">Kiểm tra yêu cầu</h3>
+ <ul class="checked-wishes">@foreach(var c in draft.Draft.Constraints){
+     <li>@CommandTypes.Describe(c,draft.Draft.Scope,Data,draft.Draft.Calendar)
+       @foreach(var row in baselineWishes.Where(r=>r.ConstraintId==c.ConstraintId)){<small>Lịch ban đầu: @row.Before lượt còn vướng</small>}
+       @if(customMode){<small>Căn cứ: @c.EvidenceQuote</small>}
+     </li>
+ }</ul>
+@foreach(var q in draft.Draft.UnresolvedQuestions){<p class="status-warning">@q.Message</p>@if(q.Code.StartsWith("PARSE_")&&q.Code!="PARSE_INJECTION"){<label class="quick-confirm"><input type="checkbox" checked="@reviewedQuestions.Contains(q.Code)" @onchange="e=>ReviewQuestion(q.Code,(bool)e.Value!)" disabled="@Disabled"/>Tôi đã quyết định và chỉnh các trường bên dưới để xử lý điểm này.</label>}}
+</section>}
+<p role="status" aria-live="polite" tabindex="-1" @ref="noticeElement">@notice</p>
+@if(draft!=null){@if(confirmed==null){<button class="btn primary" @onclick="Confirm" disabled="@(Disabled||working||dirty||!draft.Draft.CanConfirm)">Xác nhận và tìm phương án</button>
+<button class="btn" disabled="@(Disabled||working)" @onclick="EditRequest">Sửa nguyện vọng</button>}
+@if(!draft.Draft.CanConfirm){<p>Chưa thể xác nhận vì còn điểm chưa rõ hoặc mâu thuẫn ở trên.</p>}@if(dirty){<p>Chưa thể xác nhận vì có trường đã sửa, cần lưu draft mới và kiểm tra lại.</p>}
+@if(confirmed!=null && ShowDiagnostics){<details><summary>Thông tin bản xác nhận</summary><p>@confirmed.ConfirmedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @Mode(draft.Draft.Mode)</p><p>Mã tra cứu <code data-command-id>@confirmed.ConfirmedCommandId</code></p><p class="hash-value">@confirmed.ContentHash</p></details>}}
+ </div>;
+ TeacherWishDesk? desk;
+ Guid? autoStart;
+ async Task EditRequest(){
+  if(Disabled||working)return;
+  if(!customMode && desk!=null){await desk.ReviewWishes();return;}
+  await Invalidate();
+ }
+ [Parameter,EditorRequired]public Guid DatasetId{get;set;}[Parameter,EditorRequired]public NormalizedData Data{get;set;}=default!;[Parameter]public bool Disabled{get;set;}[Parameter]public EventCallback<ConfirmedCommand?> OnConfirmed{get;set;}[Parameter]public EventCallback OnChanged{get;set;}[Parameter]public EventCallback<bool> OnWorkingChanged{get;set;}
+ bool customMode; string textTeacher="";
+ ElementReference reviewHeading,noticeElement;
+ bool focusReview;
+ protected override async Task OnAfterRenderAsync(bool firstRender){
+   if(!focusReview)return;
+   focusReview=false;
+   await (draft==null?noticeElement:reviewHeading).FocusAsync();
+ }
+ WishCalendar? deskCalendar;
+ protected override async Task OnInitializedAsync(){
+   try{deskCalendar=(await Schools.Load(await User())).WishCalendar;}
+   catch(Exception e) when(e is AccessDeniedException or InvalidDataException){deskCalendar=null;}
+ }
+ void RememberTeacher(string id)=>textTeacher=id;
+ async Task InsertTextTeacher(){
+  if(Disabled||working||textTeacher=="")return;
+  source=source.TrimEnd()+(string.IsNullOrWhiteSpace(source)?"":" ")+textTeacher+" ";await SourceChanged();
+ }
+ async Task SwitchMode(bool value){
+  if(Disabled||working||customMode==value)return;
+  customMode=value; await DeskEdited(); source=""; weeks="";weeksChecked=false;
+ }
+ async Task DeskEdited(){
+  if(draft!=null)previousDraft=draft.Draft.CommandId;
+  draft=null;confirmed=null;autoStart=null;dirty=true;rows.Clear();reviewedQuestions.Clear();notice="";
+  await OnConfirmed.InvokeAsync(null);
+ }
+ async Task PrepareWishes(IReadOnlyList<TeacherWish> wishes){
+  if(Disabled||working||customMode)return;
+  working=true;await OnWorkingChanged.InvokeAsync(true);
+  try{
+   await DeskEdited();
+   var user=await User();var school=await Schools.Load(user);
+   deskCalendar=school.WishCalendar;
+   var request=TeacherWishPlan.Submit(DatasetId,Data,wishes,previousDraft,school.WishCalendar);
+   var view=await Commands.Manual(user,request);
+   source=request.SourceText;Apply(view);
+   notice=view.Draft.CanConfirm?"Danh sách đã được kiểm tra. Đọc lại và xác nhận để tìm phương án.":"Sửa các nguyện vọng được báo bên dưới rồi kiểm tra lại.";
+  }catch(Exception e){notice=Safe(e);}finally{focusReview=true;working=false;await OnChanged.InvokeAsync();await OnWorkingChanged.InvokeAsync(false);}
+ }
+ string source="",weeks="",notice="";bool weeksChecked,useAi,working,dirty;DraftView? draft;ConfirmedCommand? confirmed;Guid? previousDraft;readonly List<EditRow> rows=new();readonly HashSet<string> reviewedQuestions=new();
+ static string[] Codes(string s)=>s.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Distinct().ToArray();static int[] ParseNumbers(string s)=>Codes(s).Select(x=>int.TryParse(x,out int n)?n:0).ToArray();
+ async Task<System.Security.Claims.ClaimsPrincipal> User()=>(await Authentication.GetAuthenticationStateAsync()).User;
+ async Task Invalidate(){await OnWorkingChanged.InvokeAsync(true);try{confirmed=null;dirty=true;await OnConfirmed.InvokeAsync(null);await OnChanged.InvokeAsync();}finally{await OnWorkingChanged.InvokeAsync(false);}}
+ async Task FieldChanged(){if(working)return;await Invalidate();}
+ async Task SourceChanged(){await Invalidate();rows.Clear();previousDraft=draft?.Draft.CommandId??previousDraft;draft=null;reviewedQuestions.Clear();notice="Câu gốc đã đổi; phân tích lại hoặc thêm yêu cầu thủ công, rồi chốt lại.";}
+ async Task ReviewQuestion(string code,bool value){if(value)reviewedQuestions.Add(code);else reviewedQuestions.Remove(code);await FieldChanged();}
+ async Task Add(){await Invalidate();rows.Add(new(){Id=Guid.NewGuid(),Type="AVOID_SLOT",Teachers=textTeacher,Evidence=source});notice="Chế độ thủ công: điền đúng mã, phạm vi và đoạn căn cứ rồi lưu draft mới.";}
+ async Task Remove(EditRow row){await Invalidate();rows.Remove(row);}
+ async Task Analyze(){if(working)return;working=true;await OnWorkingChanged.InvokeAsync(true);confirmed=null;await OnConfirmed.InvokeAsync(null);try{var view=await Commands.Analyze(await User(),DatasetId,source,weeksChecked?ParseNumbers(weeks):[],useAi);Apply(view);notice=view.Draft.Mode=="MANUAL_AI_UNAVAILABLE"?"AI không sẵn sàng hoặc hết hạn mức: đã chuyển chế độ thủ công; chỉnh trường, lưu và chốt bằng cùng schema.":"Đã phân tích bản nháp; chưa chạy tìm.";}catch(Exception e){notice=Safe(e);}finally{working=false;await OnChanged.InvokeAsync();await OnWorkingChanged.InvokeAsync(false);}}
+ async Task Save(){if(working)return;working=true;await OnWorkingChanged.InvokeAsync(true);try{var constraints=rows.Select(r=>r.ToConstraint(source)).ToArray();var submission=new CommandSubmission(DatasetId,previousDraft??draft?.Draft.CommandId,source,new(weeksChecked?ParseNumbers(weeks):[],"ALL_RELATED_TEACHERS"),constraints,reviewedQuestions.ToArray());Apply(await Commands.Manual(await User(),submission));notice=draft!.Draft.CanConfirm?"Draft thủ công đã kiểm tra; đọc diễn giải rồi chốt.":"Draft còn điểm chưa rõ; sửa từng trường và lưu lại.";}catch(Exception e){notice=Safe(e);}finally{working=false;await OnChanged.InvokeAsync();await OnWorkingChanged.InvokeAsync(false);}}
+ Tkb.Engine.ConstraintOutcome[] baselineWishes=[];
+ void Apply(DraftView view){
+  baselineWishes=[];
+  if(view.Draft.CanConfirm){
+    var initial=Tkb.Engine.SchoolVerifier.Original(Data,view.Draft.Scope.Weeks.Single());
+    baselineWishes=Tkb.Engine.SchoolVerifier.Requirements(view.Draft,initial,initial);
+  }
+  draft=view;previousDraft=view.Draft.CommandId;weeks=string.Join(',',view.Draft.Scope.Weeks);weeksChecked=view.Draft.Scope.Weeks.Length>0;rows.Clear();rows.AddRange(view.Draft.Constraints.Select(EditRow.FromConstraint));dirty=false;reviewedQuestions.Clear();}
+ async Task Confirm(){if(Disabled||working||confirmed!=null||draft==null||dirty)return;working=true;await OnWorkingChanged.InvokeAsync(true);try{confirmed=await Commands.Confirm(await User(),draft.Draft.CommandId,draft.Hash);autoStart=confirmed.ConfirmedCommandId;await OnConfirmed.InvokeAsync(confirmed);notice="";}catch(Exception e){notice=Safe(e);}finally{working=false;await OnWorkingChanged.InvokeAsync(false);}}
+ static string Safe(Exception e)=>e is AccessDeniedException or InvalidDataException?e.Message:"Chưa hoàn tất thao tác; chưa xác nhận lệnh.";
+ static string Mode(string mode)=>mode switch{"AI_ASSISTED"=>"AI đề xuất — cần đối chiếu thủ công","MANUAL_AI_UNAVAILABLE"=>"Thủ công — AI không sẵn sàng","MANUAL"=>"Thủ công",_=>"Phân tích cục bộ, không gọi AI"};
+ sealed class EditRow{
+  public DateTime? From,To;public Guid Id;public string Type="AVOID_SLOT",Teachers="",Days="",Sessions="",Periods="",ExceptDays="",Strength="unspecified",Metric="",Lessons="",Evidence="";public string Weight="",Limit="";
+  static int? Number(string s)=>string.IsNullOrWhiteSpace(s)?null:int.TryParse(s,out int n)?n:-1;
+  public CalendarSlot[]? ProtectedBreaks;
+  public CommandConstraint ToConstraint(string text)=>new(Id,Type,Codes(Teachers),Codes(Lessons),ParseNumbers(Days),Codes(Sessions),ParseNumbers(Periods),ParseNumbers(ExceptDays),Strength,Strength=="soft"?Number(Weight):null,Number(Limit),Metric,Evidence,text.IndexOf(Evidence,StringComparison.Ordinal)){ProtectedBreaks=ProtectedBreaks,EffectiveFrom=From.HasValue?DateOnly.FromDateTime(From.Value):null,EffectiveTo=To.HasValue?DateOnly.FromDateTime(To.Value):null};
+  public static EditRow FromConstraint(CommandConstraint c)=>new(){ProtectedBreaks=c.ProtectedBreaks,Id=c.ConstraintId,From=c.EffectiveFrom?.ToDateTime(TimeOnly.MinValue),To=c.EffectiveTo?.ToDateTime(TimeOnly.MinValue),Type=c.Type,Teachers=string.Join(',',c.TeacherIds),Days=string.Join(',',c.Days),Sessions=string.Join(',',c.Sessions),Periods=string.Join(',',c.Periods),ExceptDays=string.Join(',',c.ExceptDays),Strength=c.Strength,Weight=c.Weight?.ToString()??"",Limit=c.Limit?.ToString()??"",Metric=c.GroupMetric,Lessons=string.Join(',',c.LessonIds),Evidence=c.EvidenceQuote};
+ }
+}

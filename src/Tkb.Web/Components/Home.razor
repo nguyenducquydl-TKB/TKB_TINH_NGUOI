@@ -1,0 +1,38 @@
+@page "/"
+@attribute [AllowAnonymous]
+@using Tkb.Security
+@using Tkb.Web.Security
+@inject AuthenticationStateProvider Authentication
+@inject AccountQueries Accounts
+@inject WorkspaceOverview Overview
+@inject ContestOptions Contest
+@if(CanWork){
+ <DataCommandFlow @rendermode="InteractiveServer"/>
+}else{
+ <SiteHeader/>
+ @if(account==null){
+ <main class="home-page"><section class="home-hero"><div>
+ <h1>Đổi tiết dạy cùng đồng nghiệp</h1>
+ <p class="hero-copy">Chọn tiết muốn đổi và xem lịch của từng người trước và sau. Nhà trường có thể thấu hiểu nguyện vọng giáo viên và kiểm tra ảnh hưởng của mỗi đề xuất.</p>
+ <div class="quick-actions"><a class="btn primary" href="/login">Tiếp tục bằng Google →</a><a class="btn" href="/huong-dan">Hướng dẫn sử dụng</a></div>
+ <p class="hero-note">Dùng Gmail đã được quản trị viên của trường cấp quyền.</p>
+ </div><aside class="home-process"><h2>Một lần đổi tiết</h2><ol>
+ <li><b>Chọn tiết đang dạy</b><span>Xác nhận giáo viên, thứ, buổi và tuần.</span></li>
+ <li><b>So sánh lịch mới</b><span>Xem ai phải đổi tiết và các khoảng trống có giảm hay không.</span></li>
+ <li><b>Lưu phương án</b><span>Nhà trường rà soát trước khi thay lịch đang dùng.</span></li></ol></aside></section></main>
+}else{
+ <main class="dashboard-page"><div class="page-heading"><div><h1>Chào @account.Name</h1>
+ <p>@(data?.School??"Thời khóa biểu của trường")@(data?.Weeks.Length>0?" · Tuần "+string.Join(", ",data.Weeks):"")</p></div></div>
+ @if(error!=""){<section class="notice-card warning" role="status"><p>@error</p><a href="/account">Xem quyền truy cập</a></section>}
+ <section class="quick-card"><h2>@(data?.Reconciled==true?"Lịch đang dùng":"Chuẩn bị thời khóa biểu")</h2>
+ @if(data?.Reconciled==true){<p>@Number(data.Teachers) giáo viên · @Number(data.Classes) lớp · @Number(data.Lessons) tiết dạy</p>}
+ else{<p>@(CanImport?"Nhập tệp Excel có lịch của giáo viên và lớp để bắt đầu.":"Quản trị viên sẽ nhập lịch của trường trước khi giáo viên chọn tiết.")</p>}
+ <div class="quick-actions"><a class="btn primary" href="@(CanWork?"/go-dat":"/account")">@(CanWork?(data?.Reconciled==true?"Chọn tiết muốn đổi":CanImport?"Nhập thời khóa biểu":"Xem lịch của trường"):"Kiểm tra quyền truy cập")</a>
+ @if(data?.Drafts.Length>0){<a class="btn" href="/phien-ban">Phương án đã lưu (@data.Drafts.Length)</a>}</div>
+ </section>
+ @if(account.SuperAdmin){<section class="quick-card"><h2>Giáo viên được sử dụng</h2><p>Thêm Gmail để giáo viên đăng nhập và dùng lịch chung.</p><a href="/cap-quyen">Quản lý quyền truy cập</a></section>}
+ @if(data?.Activity.Length>0){<details class="quick-card"><summary>Hoạt động gần đây của bạn</summary><ul class="activity-list">@foreach(var e in data.Activity){<li><b>@Label(e.Action)</b><span>@e.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</span></li>}</ul></details>}
+ </main>
+}
+}
+@code{AccountView? account;WorkspaceSnapshot? data;string error="";bool CanImport=>account?.Memberships.Any(m=>m.TenantId==account.SelectedTenant&&m.State==MembershipState.ACTIVE&&AccessService.Allows(m.Role,Permission.Import))==true;bool CanWork=>account?.Memberships.Any(m=>m.TenantId==account.SelectedTenant&&m.State==MembershipState.ACTIVE&&AccessService.Allows(m.Role,Permission.Search))==true;protected override async Task OnInitializedAsync(){var p=(await Authentication.GetAuthenticationStateAsync()).User;if(p.Identity?.IsAuthenticated!=true)return;try{account=await Accounts.Own(p);if(!CanWork)data=await Overview.Load(p);}catch(AccessDeniedException e){error=e.Message;}catch{error="Chưa tải được dữ liệu. Tải lại trang hoặc xem tài khoản. Mã UI-DASH-01.";}}static string Number(int? n)=>n?.ToString("N0")??"Chưa có dữ liệu";static string Label(string s)=>s switch{"EMAIL_ACCESS_GRANTED"=>"Cấp quyền Gmail","EMAIL_ACCESS_REVOKED"=>"Thu hồi quyền Gmail","IMPORT_VERSION"=>"Nhập dữ liệu hai nguồn",_=>"Cập nhật hồ sơ vận hành"};}

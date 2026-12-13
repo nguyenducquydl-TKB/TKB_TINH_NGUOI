@@ -1,0 +1,31 @@
+@page "/account"
+@using Tkb.Security
+@inject AccountQueries Queries
+@inject ContestOptions Contest
+@inject SimpleAccessOptions Simple
+<SiteHeader/><main class="dashboard-page"><h1>Tài khoản và trường học</h1>
+<section class="quick-card"><h2>Gói dự thi CONTEST_FREE</h2><p>Miễn phí · 8 MiB/file · tối đa 10 phút/lượt tìm trên bàn làm việc · 1 lượt đồng thời · 30 lượt/ngày UTC mỗi trường.</p><p>Thời hạn: @(Contest.ExpiresAt?.ToString("u")??"Chưa đặt ngày hết hạn")</p>@if(!Contest.DataIntegrationReviewed){<p role="status">Chưa mở dữ liệu thật: đang chờ nghiệm thu cách ly trường, Google và PostgreSQL trên máy chủ triển khai.</p>}</section>
+@if(view!=null){<p>@view.Name · @view.Email</p><details><summary>Mã tài khoản để quản trị xác minh</summary><p>@view.UserId</p></details>
+@if(Simple.Enabled){
+<section class="quick-card"><h2>Quyền sử dụng</h2>
+@if(view.Memberships.Any(m=>m.TenantId==view.SelectedTenant&&m.State==MembershipState.ACTIVE&&AccessService.Allows(m.Role,Permission.Search))){
+<p>Bạn có thể chọn tiết từ lịch của trường, xem tác động tới đồng nghiệp và gửi đề xuất để duyệt.</p><a class="btn primary" href="/go-dat">Chọn tiết cần đổi</a><p><a href="/phien-ban">Phiên bản và phê duyệt</a></p>
+}else{<p>Gmail này chưa được cấp quyền hoặc quyền đã bị thu hồi. Chủ sở hữu thêm Gmail tại trang Cấp quyền sử dụng, sau đó đăng nhập lại.</p>}
+@if(view.SuperAdmin){<p><a href="/cap-quyen">Cấp quyền sử dụng bằng Gmail</a></p>}
+</section>
+}else{
+<section class="quick-card"><h2>Trạng thái tham gia trường</h2>@if(view.Memberships.Count==0){<p>Chưa có yêu cầu tham gia trường. Nhập mã trường do quản trị cung cấp.</p>}
+@foreach(var m in view.Memberships){<article><h3>@m.Tenant</h3><p>@Label(m.State) · @m.Role · Mã giáo viên: @(m.TeacherCode??"Chưa xác minh")</p>@if(m.State is MembershipState.REJECTED or MembershipState.LOCKED){<p>Lý do: @m.Reason</p>}@if(m.State==MembershipState.ACTIVE){<form method="post" action="/account/select"><AntiforgeryToken/><input type="hidden" name="tenant" value="@m.TenantId"/><button class="btn" type="submit">@(view.SelectedTenant==m.TenantId?"Trường đang chọn":"Chọn trường này")</button></form>}</article>}</section>
+<form class="quick-card" method="post" action="/account/join"><AntiforgeryToken/><label>Mã trường<input name="code" required maxlength="32"/></label><button class="btn primary" type="submit">Gửi yêu cầu tham gia</button><p>Yêu cầu mới luôn ở trạng thái chờ duyệt. Không tự nhận quyền theo miền email hoặc tên.</p></form>
+@if(view.Memberships.Any(m=>m.TenantId==view.SelectedTenant&&m.State==MembershipState.ACTIVE&&m.Role==SchoolRole.TKB_SCHEDULER)){<p><a href="/go-dat">Mở GỠ/ĐẶT của trường đang chọn</a></p>}
+@if(view.SuperAdmin||view.Memberships.Any(m=>m.TenantId==view.SelectedTenant&&m.State==MembershipState.ACTIVE&&m.Role==SchoolRole.BGH_MANAGER)){<p><a href="/admin-access">Quản trị cấp quyền</a></p>}
+@if(view.Memberships.Any(m=>m.TenantId==view.SelectedTenant&&m.State==MembershipState.ACTIVE&&m.Role is SchoolRole.BGH_MANAGER or SchoolRole.TKB_SCHEDULER)){<p><a href="/phien-ban">Mở phiên bản và phê duyệt</a></p>}
+}
+<p>Dữ liệu thật và xuất chính thức phụ thuộc cổng nghiệm thu server. Không có số liệu mẫu trong tài khoản này.</p>
+<form method="post" action="/auth/logout"><AntiforgeryToken/><button class="btn" type="submit">Đăng xuất</button></form><form method="post" action="/auth/logout-all"><AntiforgeryToken/><button class="btn" type="submit">Thu hồi mọi phiên và đăng xuất</button></form>
+}else{<p role="alert">Phiên không hợp lệ. <a href="/login">Đăng nhập lại</a></p>}</main>
+@code{
+ [CascadingParameter]public HttpContext Http{get;set;}=default!;AccountView? view;
+ protected override async Task OnInitializedAsync(){try{view=await Queries.Own(Http.User);}catch(AccessDeniedException){}}
+ static string Label(MembershipState s)=>s switch{MembershipState.ACTIVE=>"Đang hoạt động",MembershipState.PENDING_APPROVAL=>"Chờ duyệt",MembershipState.REJECTED=>"Đã từ chối",_=>"Đã khóa"};
+}

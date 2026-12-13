@@ -1,0 +1,17 @@
+@page "/he-thong"
+@attribute [Authorize]
+@using Tkb.Security
+@inject ContestOptions Contest
+<SiteHeader/>
+<main class="dashboard-page">
+    <h1>Thông tin ứng dụng</h1>
+    <section class="quick-card">
+        <h2>TKB Tình Người · @Version</h2>
+        <p>Dữ liệu thời khóa biểu: @(Contest.DataIntegrationReviewed ? "đã bật" : "chưa mở").</p>
+        @if(Contest.SuggestionsOnly){<p>Chế độ gợi ý. Người phụ trách chỉnh lịch trong phần mềm xếp thời khóa biểu của trường.</p>}else{<p>Phát hành lịch chính thức: @(Contest.OfficialWorkflowReviewed ? "đã cấu hình cho trường" : "chưa mở; có thể lập và rà soát phương án").</p>}
+        <a href="/go-dat">Mở bàn làm việc</a> · <a href="/phien-ban">Xem các phương án đã lưu</a>
+    </section>
+</main>
+@code {
+    static string Version => typeof(App).Assembly.GetName().Version!.ToString(3);
+}

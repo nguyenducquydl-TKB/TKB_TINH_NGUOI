@@ -1,0 +1,2 @@
+<section class="state-panel @Tone" role="status"><span class="state-symbol"><Icon Name="@Symbol"/></span><div><h3>@Title</h3><p>@Text</p>@ChildContent</div></section>
+@code{[Parameter]public string Title{get;set;}="";[Parameter]public string Text{get;set;}="";[Parameter]public string Tone{get;set;}="info";[Parameter]public string Symbol{get;set;}="shield";[Parameter]public RenderFragment? ChildContent{get;set;}}

@@ -1,0 +1,8 @@
+.final-preview { margin: .9rem 0; border-block: 1px solid var(--border,#bccdc6); padding: .65rem 0; }
+.final-preview summary { cursor: pointer; font-weight: 650; }
+.final-preview label { display: grid; max-width: 24rem; gap: .25rem; }
+.preview-metrics { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
+.preview-metrics span { white-space: nowrap; }
+.preview-changed th { border-inline-start: .25rem solid #29816b; }
+.final-preview caption { text-align: start; font-weight: 650; padding-block: .4rem; }
+

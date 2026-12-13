@@ -1,0 +1,7 @@
+<span class="brand-lockup @(Full?"brand-full":"") @(Variant is null?"brand-follow":"brand-fixed")">
+ <span class="brand-symbol" aria-hidden="true">
+ @foreach(var variant in new[]{"a","b"}){if(Variant is null||Variant==variant){<span class="brand-variant brand-@variant">@foreach(var theme in new[]{"light","dark"}){<img class="brand-on-@theme" src="@BrandAssets.Asset(variant,theme)" alt="" width="64" height="64"/>}</span>}}
+ </span>
+ <span class="brand-name"><span class="brand-wordmark">@BrandAssets.Name</span>@if(Full){<small>Sắp lịch hợp lý · Giữ sự sẻ chia</small>}</span>
+</span>
+@code{[Parameter] public bool Full{get;set;}[Parameter] public string? Variant{get;set;}}

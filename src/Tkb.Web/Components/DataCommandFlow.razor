@@ -1,0 +1,365 @@
+@using Tkb.Data
+@using Tkb.Security
+@using Tkb.Web.Security
+@using TKBTinhNguoi
+@using Microsoft.AspNetCore.Components.Forms
+@implements IDisposable
+@inject ILogger<DataCommandFlow> Logger
+@inject DataPipeline Pipeline
+@inject TenantResources Resources
+@inject AuthenticationStateProvider Authentication
+@inject AccessService Access
+@inject AccountQueries Accounts
+<SiteHeader/>
+<main class="quick-app workbench school-desk">
+ <fieldset class="work-controls" disabled="@(!RendererInfo.IsInteractive)"><legend class="sr-only">Điều chỉnh thời khóa biểu</legend>
+ <header class="desk-heading"><div><h1>Bàn làm việc</h1><p>Điều chỉnh thời khóa biểu theo nguyện vọng giáo viên</p></div>
+  <nav aria-label="Công cụ thời khóa biểu">
+   @if(canImport){
+     <label class="btn primary desk-file-choice" for="source-file">
+      Chọn tệp Excel
+      <InputFile @key="fileInputVersion" id="source-file" aria-label="Chọn tệp Excel" OnChange="Pick" accept=".xlsx" disabled="@busy"/>
+     </label>
+   }
+   @if(imported!=null){<button class="btn" id="desk-view-switch" type="button" aria-pressed="@(referenceOpen?"true":"false")" disabled="@busy" @onclick="ToggleReference">@(referenceOpen?"Về nguyện vọng":"Tra thời khóa biểu")</button>}
+   <a class="btn" href="/phien-ban">Phương án đã lưu</a>
+  </nav>
+ </header>
+ @if(imported is { } summary){
+  <section @ref="overview" tabindex="-1" class="desk-overview" aria-label="Tổng quan thời khóa biểu">
+   <div class="desk-week"><h2>Lịch đang dùng</h2><span>Tuần @string.Join(", ",summary.Data.Scope.Weeks.Order())</span></div>
+   <button class="desk-stat-toggle btn" aria-controls="school-totals" aria-expanded="@(showTotals?"true":"false")" @onclick="()=>showTotals=!showTotals">@(showTotals?"Thu gọn thống kê":"Xem thống kê trường")</button>
+   <dl id="school-totals" class="desk-numbers @(showTotals?"stats-open":"")">
+    <div><dt>Giáo viên</dt><dd>@summary.Data.Teachers.Length</dd></div>
+    <div><dt>Lớp</dt><dd>@summary.Data.Classes.Length</dd></div>
+    <div><dt>Tiết dạy</dt><dd>@summary.Data.Lessons.Length</dd></div>
+    <div><dt title="Tiết được đánh dấu cố định trong tệp đã nhập">Tiết khóa</dt><dd>@lockedLessons</dd></div>
+    <div class="desk-quality"><dt title="Tổng số buổi chỉ có một tiết của từng giáo viên trong các tuần đang dùng">Buổi chỉ 1 tiết</dt><dd>@singleSessions</dd></div>
+    <div class="desk-quality"><dt title="Tổng số tiết trống giữa tiết đầu và cuối của từng giáo viên trong cùng buổi">Tiết trống giữa buổi</dt><dd>@gapPeriods</dd></div>
+   </dl>
+  </section>
+ }
+ @if(!string.IsNullOrEmpty(notice) && !reloadNeeded){<p class="work-notice desk-notice" role="status">@notice</p>}
+ <div class="work-grid desk-flow">
+ @if(canImport && (imported==null || sourceFilename.Length>0)){
+ <section class="quick-card import-panel desk-data" id="desk-import" aria-labelledby="desk-import-title" aria-busy="@(importPhase.Length>0?"true":"false")">
+  <div class="desk-intake-head"><div><h2 id="desk-import-title">@(sourceFilename.Length>0?"Kiểm tra tệp Excel":"Nhập thời khóa biểu")</h2>
+    @if(sourceFilename.Length>0){<p class="desk-filename">@sourceFilename</p>}
+    else{<p>Chọn tệp .xlsx của trường có hai bảng TKBGiaovien và TKBLop (tối đa 8 MiB).</p>}
+  </div></div>
+  @if(importPhase.Length>0){<div class="desk-import-progress" role="status"><strong>@importPhase</strong>
+   @if(readingFile){<progress max="100" value="@filePercent" aria-label="Tiến độ nhận tệp"></progress><span>@filePercent%</span>}
+  </div>}
+  @if(importError.Length>0){<div class="desk-import-error" role="alert"><strong>Chưa nhập được tệp</strong><p>@importError</p></div>}
+  @if(sheets.Length>0){
+   <div class="desk-coverage" aria-label="Xem trước dữ liệu Excel">
+    <div><small>Bảng giáo viên</small><strong>@(gvSheet==""?"Chưa chọn":gvSheet)</strong></div>
+    <div><small>Bảng lớp</small><strong>@(hsSheet==""?"Chưa chọn":hsSheet)</strong></div>
+    <div><small>Phạm vi</small><strong>@Codes(scopeTeachers).Length giáo viên · @Codes(scopeClasses).Length lớp</strong></div>
+    <div><small>Tiết đọc từ bảng</small><strong>@(intake?.LessonCount??0)</strong></div>
+   </div>
+   @if(intake is {School.Length:>0} schoolInfo){<p class="school-source-heading"><strong>@schoolInfo.School</strong> · Năm học @schoolInfo.AcademicYear · Học kỳ @schoolInfo.Semester @if(schoolInfo.EffectiveFrom.Length>0){<span>· Áp dụng từ @schoolInfo.EffectiveFrom</span>}</p>}
+   <p>@intake?.Message</p>
+   @if(intake is { DayConflicts.Length:>0 } review){
+     <div class="day-review" id="day-review">
+     @foreach(var group in review.DayConflicts){
+       <section><h3>@group.ClassName · @group.Subject</h3>
+       <p>@group.Teacher · @group.Session · Tiết @string.Join(", ",group.Periods)</p>
+       <p>Bảng lớp ghi <strong>@group.ClassDay</strong>. Bảng giáo viên ghi <strong>@group.TeacherDay</strong>.</p>
+       <label>Ngày dạy đã xác minh<select value="@choices.GetValueOrDefault(group.Key)" @onchange="@(e=>ChooseDay(group.Key,e.Value?.ToString()))" disabled="@busy">
+         <option value="">Chọn theo thông tin nhà trường</option><option value="class" disabled="@(!group.CanUseClassDay)">Theo bảng lớp · @group.ClassDay</option><option value="teacher">Theo bảng giáo viên · @group.TeacherDay</option></select></label>
+       @if(!group.CanUseClassDay){<small>Giáo viên chưa có ô trống tương ứng trong bảng nguồn ở ngày của lớp.</small>}
+       <details><summary>Xem các ô Excel</summary><p>@string.Join(", ",group.ClassCells)<br/>@string.Join(", ",group.TeacherCells)</p></details></section>
+     }
+     </div>
+   }
+   <label class="desk-week-input">Tuần dữ liệu<input @bind="scopeWeeks" @bind:after="Clear" placeholder="Ví dụ 4" disabled="@busy"/></label>
+   <details class="desk-mapping" open="@(gvSheet=="" || hsSheet=="" || Codes(scopeTeachers).Length==0 || Codes(scopeClasses).Length==0)"><summary>Kiểm tra hoặc chỉnh bảng, cột và danh mục</summary>
+<div class="quick-fields"><label>Nguồn giáo viên<select @bind="gvSheet" @bind:after="MappingChanged" disabled="@busy"><option value="">Chọn nguồn GV</option>@foreach(var s in sheets){<option>@s.Name</option>}</select></label><label>Nguồn lớp/học sinh<select @bind="hsSheet" @bind:after="MappingChanged" disabled="@busy"><option value="">Chọn nguồn HS</option>@foreach(var s in sheets){<option>@s.Name</option>}</select></label></div>
+@if(intake?.IsMatrix!=true){
+<details open="@(intake?.TeacherIds.Length==0)"><summary>Kiểm tra ghép cột</summary><div class="quick-scroll" tabindex="0" aria-label="Ánh xạ cột"><table><thead><tr><th>Trường dữ liệu</th><th>Sheet giáo viên</th><th>Sheet lớp</th></tr></thead><tbody>@foreach(var field in NormalizedExcel.Required.Concat(NormalizedExcel.Optional)){<tr><th>@FieldLabel(field)</th><td><select aria-label="@($"Cột {field} nguồn giáo viên")" @bind="gvColumns[field]" @bind:after="Clear" disabled="@busy"><option value="">Chưa ánh xạ</option>@foreach(var h in Headers(gvSheet)){<option>@h</option>}</select></td><td><select aria-label="@($"Cột {field} nguồn lớp")" @bind="hsColumns[field]" @bind:after="Clear" disabled="@busy"><option value="">Chưa ánh xạ</option>@foreach(var h in Headers(hsSheet)){<option>@h</option>}</select></td></tr>}</tbody></table></div></details>
+}else{<p>Đã nhận diện hai bảng ma trận. Giữ ô nguồn và hoạt động riêng; đối chiếu danh mục và tuần bên dưới trước khi nhập.</p>}
+<details open="@(Codes(scopeTeachers).Length==0 || Codes(scopeClasses).Length==0)"><summary>Danh mục đối chiếu · @Codes(scopeTeachers).Length giáo viên, @Codes(scopeClasses).Length lớp</summary>
+<div class="quick-fields"><label>Mã giáo viên (cách nhau bằng dấu phẩy)<input @bind="scopeTeachers" @bind:after="Clear" disabled="@busy"/></label><label>Mã lớp (cách nhau bằng dấu phẩy)<input @bind="scopeClasses" @bind:after="Clear" disabled="@busy"/></label></div></details>
+<details><summary>Đối chiếu mã bị thiếu hoặc khác cách viết</summary><p>Mỗi dòng quyết định chỉ sửa một ô mã. Với GV thiếu mã, có thể tạo mã nội bộ rồi dùng cùng mã ở hai nguồn sau khi xác minh đúng người. Không tự ghép tên trùng.</p>@foreach(var d in identities){<div class="quick-fields"><label>Sheet<input @bind="d.Sheet" @bind:after="Clear"/></label><label>Ô mã<input @bind="d.Cell" @bind:after="Clear" placeholder="B2"/></label><label>Giá trị gốc<input @bind="d.Source" @bind:after="Clear"/></label><label>Mã đích<input @bind="d.Target" @bind:after="Clear"/></label><label><input type="checkbox" @bind="d.Confirmed" @bind:after="Clear"/>Đã xác minh</label></div>}<button class="btn" @onclick="AddIdentity" disabled="@busy">Thêm quyết định đối chiếu</button></details>
+   </details>
+   <div class="desk-commit"><label class="quick-confirm"><input type="checkbox" @bind="mappingConfirmed" disabled="@busy"/>Tôi xác nhận ánh xạ hai sheet và cột đúng.</label>
+    <label class="quick-confirm"><input type="checkbox" @bind="coverageConfirmed" disabled="@busy"/>Tôi đã đối chiếu danh mục của trường, cung cấp đủ GV/lớp liên quan trong phạm vi khai báo.</label>
+    <div class="desk-commit-actions"><button type="button" class="btn primary" id="desk-import-confirm" @onclick="Import" disabled="@(busy||PendingImport.Length>0)">Nhập TKB và kiểm tra</button>
+     @if(PendingImport.Length>0){<small>@PendingImport</small>}
+    </div>
+   </div>
+  }
+  @if(failedImport is { } rejected){<p class="error">Tệp vừa chọn có @rejected.Data.Issues.Length lỗi cần xử lý.</p><div class="quick-scroll" tabindex="0"><table><thead><tr><th>Vị trí</th><th>Giá trị gốc</th><th>Nguyên nhân</th><th>Cách sửa</th></tr></thead><tbody>@foreach(var e in rejected.Data.Issues.Take(50)){<tr><th>@e.Sheet!@e.Cell</th><td>@e.Value</td><td>@e.Cause</td><td>@e.Fix</td></tr>}</tbody></table></div>@if(rejected.Data.Issues.Length>50){<p>Hiển thị 50 lỗi đầu. Sửa và nhập lại để kiểm tra tiếp.</p>}}
+
+  @if(sourceFilename.Length>0){<button class="btn" type="button" disabled="@busy" @onclick="CancelSelection">Đóng tệp vừa chọn</button>}
+ </section>
+ }
+ @if(imported!=null){
+  @if(canImport){<SchoolPolicySetup Data="imported.Data" @key="imported.Id" DatasetId="imported.Id" InitialYear="@imported.Data.AcademicYear" InitialTerm="@imported.Data.Semester" OnSaved="PolicyObserved"/>}
+  <div class="desk-pane" hidden="@referenceOpen">
+   <CommandEditor ShowDiagnostics="canImport" @key="editorGeneration" DatasetId="imported.Id" Data="imported.Data" Disabled="busy" OnConfirmed="Accepted" OnChanged="CommandChanged" OnWorkingChanged="CommandBusy" ConfirmedForSearch="command" OnSearching="SearchBusy"/>
+  </div>
+  @if(referenceOpen){
+   <div class="desk-pane desk-reference">
+    <ImportedDataView Data="imported.Data" DatasetId="imported.Id" Disabled="busy" OnWorkingChanged="CommandBusy" OnConfigurationObserved="PolicyObserved"/>
+    @if(canImport && imported is { } active){ <details class="desk-source"><summary>Kiểm tra dữ liệu đã nhập</summary>
+ @foreach(var detail in active.Data.ImportNotes){<p>@detail</p>}
+ <p>@active.Data.Lessons.Length tiết dạy · @active.Data.Activities.Sum(a=>a.ClassIds.Length) ô hoạt động cố định.</p>
+ @if(canImport){<p><a href="@($"/api/datasets/{active.Id}/original")">Tải lại tệp gốc</a> · <a href="@($"/api/datasets/{active.Id}/package")">Tải gói dữ liệu</a> · <a href="@($"/api/datasets/{active.Id}/canonical")">Đối chiếu nguồn</a></p>}
+ <div class="quick-scroll"><table><caption>Tối đa 20 tiết đầu</caption><thead><tr><th>Tuần</th><th>Giáo viên</th><th>Lớp · môn</th><th>Buổi dạy</th><th>Ô nguồn</th></tr></thead><tbody>
+ @foreach(var l in active.Data.Lessons.Take(20)){<tr><td>@l.Week</td><td>@l.TeacherId</td><td>@l.ClassId · @l.SubjectId</td><td>Thứ @l.Day, @(l.Session=="AM"?"sáng":"chiều") tiết @l.Period</td><td>@l.TeacherCell · @l.ClassCell</td></tr>}
+ </tbody></table></div></details>}
+   </div>
+  }
+ }
+ </div>
+ </fieldset>
+ @if(scheduleChecked && imported==null && sourceFilename.Length==0){
+  <section class="quick-card desk-empty-school" id="desk-empty-school" aria-labelledby="desk-empty-title">
+   <div class="school-empty-message">
+   <h2 id="desk-empty-title">Thời khóa biểu của trường</h2>
+   @if(reloadNeeded){
+    <p role="alert">Chưa đọc được thời khóa biểu của trường. @notice</p>
+   }else{
+    <p>Tài khoản <strong>@accountEmail</strong> · @(canImport?"Có quyền nhập lịch":"Giáo viên")</p>
+    @if(RefreshAttempt==0){<p>Trường chưa có lịch đã xác nhận.</p>}
+    <p>@(canImport?"Chọn tệp Excel ở đầu trang để nhập và xác nhận lịch.":"Quản trị viên cần nhập và xác nhận lịch của trường trước khi giáo viên có thể chọn tiết và nguyện vọng.")</p>
+   }
+   @if(RefreshAttempt>0){
+    <p id="desk-reload-result" role="status">Đã kiểm tra lần @RefreshAttempt lúc @checkedAt.ToString("HH:mm:ss") · @(reloadNeeded?"chưa đọc được lịch.":"chưa có lịch đã xác nhận.")</p>
+   }
+   <div class="quick-actions">
+    <form method="get" action="/go-dat" data-enhance="false">
+     <input type="hidden" name="kiem-tra-lich" value="@(RefreshAttempt==int.MaxValue?1:RefreshAttempt+1)"/>
+     <button type="submit" class="btn" id="desk-reload-school">Tải lại lịch của trường</button>
+    </form>
+    <a href="/account" data-enhance-nav="false">Xem tài khoản và quyền</a>
+   </div></div>
+  </section>
+ }
+</main>
+@code {
+ [Parameter] public int RefreshAttempt {get;set;}
+ bool scheduleChecked;
+ string accountEmail="";
+ DateTimeOffset checkedAt;
+ readonly Dictionary<string,string> choices=new();
+ async Task ChooseDay(string key,string? choice){if(choice is "class" or "teacher")choices[key]=choice;else choices.Remove(key);await Clear();}
+ WorkbookIntake? intake; string sourceFilename="";
+ byte[]? original;SheetInfo[] sheets=[];string gvSheet="",hsSheet="",scopeTeachers="",scopeClasses="",scopeWeeks="",notice="Đang tải thời khóa biểu…";
+ Dictionary<string,string> gvColumns=Fields(),hsColumns=Fields();bool mappingConfirmed,coverageConfirmed,busy,running;readonly List<IdentityEdit> identities=[];
+ sealed class IdentityEdit{public string Sheet="TKB_GV",Cell="",Source="",Target="GV-"+Guid.NewGuid().ToString("N")[..12];public bool Confirmed;}
+ void AddIdentity(){identities.Add(new());mappingConfirmed=false;coverageConfirmed=false;}
+ ImportedVersion? imported,failedImport;
+ ConfirmedCommand? command;
+ readonly CancellationTokenSource lifetime=new();
+ long editorGeneration,fileInputVersion;
+ ElementReference overview;
+ bool focusOverview;
+ int lockedLessons,singleSessions,gapPeriods;
+ bool reloadNeeded,referenceOpen,readingFile;
+ string importPhase="",importError="";
+ int filePercent;
+ string PendingImport {
+  get {
+   if(original==null || intake==null)return "Chọn tệp để xem trước.";
+   if(gvSheet.Length==0 || hsSheet.Length==0 || gvSheet==hsSheet)return "Chọn đúng hai bảng nguồn.";
+   if(Weeks(scopeWeeks) is not {Length:>0} weeks || weeks.Any(w=>w is <1 or >53))return "Nhập số tuần từ 1 đến 53.";
+   if(intake.IsMatrix && weeks.Length!=1)return "Chọn một tuần làm việc cho lịch theo buổi.";
+   if(intake.DayConflicts.Any(c=>!choices.ContainsKey(c.Key)))return "Chọn ngày dạy đã xác minh cho các tiết khác nhau giữa hai bảng.";
+   if(Codes(scopeTeachers).Length==0 || Codes(scopeClasses).Length==0)return "Điền mã giáo viên và mã lớp trong phần danh mục.";
+   return mappingConfirmed && coverageConfirmed ? "" : "Đánh dấu hai ô xác nhận để nhập.";
+  }
+ }
+ void ToggleReference(){if(!busy)referenceOpen=!referenceOpen;}
+ static Dictionary<string,string> Fields()=>NormalizedExcel.Required.Concat(NormalizedExcel.Optional).ToDictionary(x=>x,x=>x);
+ static string[] Codes(string s)=>s.Split(new[]{',',';','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Distinct().ToArray();
+ static int[] Weeks(string s)=>Codes(s).Select(x=>int.TryParse(x,out int n)?n:0).ToArray();
+ IEnumerable<string> Headers(string name)=>sheets.FirstOrDefault(s=>s.Name==name)?.Headers.Where(x=>x!="").Distinct()??[];
+ async Task<System.Security.Claims.ClaimsPrincipal> User()=> (await Authentication.GetAuthenticationStateAsync()).User;
+ bool canImport,showTotals;
+ protected override Task OnInitializedAsync()=>LoadSchoolSchedule(manualCheck:RefreshAttempt>0);
+ void SetActive(ImportedVersion? next){
+  if(imported?.Id!=next?.Id || imported?.Revision!=next?.Revision){
+   editorGeneration++;referenceOpen=false;
+   command=null;running=false;
+   lockedLessons=next?.Data.Lessons.Count(lesson=>lesson.Locked)??0;
+   singleSessions=0;gapPeriods=0;
+   if(next!=null){
+    foreach(var teacher in next.Data.Lessons.GroupBy(l=>l.TeacherId)){
+     var quality=TeacherWishPlan.Metrics(teacher);
+     singleSessions+=quality.Singles;gapPeriods+=quality.Gaps;
+    }
+   }
+  }
+  imported=next;
+ }
+ async Task LoadSchoolSchedule(bool changed=false,bool manualCheck=false){
+  busy=true;
+  try{
+   var user=await User();
+   var grant=await Access.Require(user,Permission.Search);
+   canImport=AccessService.Allows(grant.Role,Permission.Import);
+   if(!canImport && sourceFilename.Length>0)ResetSelection();
+   SetActive(await Pipeline.Current(user));
+   if(imported==null)accountEmail=(await Accounts.Own(user)).Email;
+   reloadNeeded=false;
+   notice=changed && imported!=null?"Lịch hoặc quy tắc vừa cập nhật. Hãy kiểm tra nguyện vọng trên lịch hiện hành.":"";
+   if(manualCheck && imported!=null)notice="Đã tải thời khóa biểu hiện hành.";
+  }catch(Exception ex){
+   SetActive(null);ResetSelection();canImport=false;accountEmail="";reloadNeeded=true;
+   notice=ex is AccessDeniedException ? ex.Message : "Hãy thử tải lại. Nếu lỗi tiếp diễn, báo quản trị viên để kiểm tra dữ liệu.";
+  }finally{busy=false;checkedAt=DateTimeOffset.Now;scheduleChecked=true;}
+ }
+ protected override async Task OnAfterRenderAsync(bool first){
+  if(first && RendererInfo.IsInteractive)_=Watch();
+  if(focusOverview && imported!=null){
+   focusOverview=false;
+   try{await overview.FocusAsync();}
+   catch(JSDisconnectedException){}catch(OperationCanceledException){}
+  }
+ }
+ async Task Watch(){
+  try{
+   using var timer=new PeriodicTimer(TimeSpan.FromSeconds(2));
+   int idlePolls=0;
+   while(await timer.WaitForNextTickAsync(lifetime.Token)){
+    if(imported==null){
+     if(busy || reloadNeeded || ++idlePolls<4)continue;
+     idlePolls=0;
+     await InvokeAsync(async()=>{
+      if(busy || imported!=null)return;
+      try{
+       var available=await Pipeline.Current(await User());
+       if(available!=null && !busy && imported==null){SetActive(available);notice="Đã tải lịch vừa được nhà trường xác nhận.";StateHasChanged();}
+      }catch when(!lifetime.IsCancellationRequested){await LoadSchoolSchedule();StateHasChanged();}
+     });
+     continue;
+    }
+    if(busy&&!running)continue;
+    await InvokeAsync(async()=>{
+     var checkedVersion=imported;
+     if(checkedVersion==null)return;
+     try{await Resources.ValidateInput(await User(),checkedVersion.Revision,checkedVersion.Id);}
+     catch when(!lifetime.IsCancellationRequested){
+      if(imported!=checkedVersion || (busy&&!running))return;
+      await LoadSchoolSchedule(changed:true);StateHasChanged();
+     }
+    });
+   }
+  }catch(OperationCanceledException){}catch(ObjectDisposedException){}
+ }
+ Task Clear(){importError="";failedImport=null;mappingConfirmed=false;coverageConfirmed=false;return Task.CompletedTask;}
+ void ResetSelection(){
+   fileInputVersion++;sourceFilename=importPhase=importError="";readingFile=false;filePercent=0;original=null;intake=null;failedImport=null;sheets=[];identities.Clear();gvSheet=hsSheet=scopeTeachers=scopeClasses=scopeWeeks="";
+   mappingConfirmed=false;coverageConfirmed=false;
+ }
+ void CancelSelection(){ResetSelection();notice="";}
+ async Task MappingChanged(){
+  await Clear();gvColumns=Fields();hsColumns=Fields();identities.Clear();
+  if(original==null)return;
+  try{SetIntake(TimetableIntake.Inspect(original,sourceFilename,gvSheet,hsSheet));}
+  catch(Exception ex){intake=null;scopeTeachers="";scopeClasses="";scopeWeeks="";importError=Safe(ex);}
+ }
+ void SetIntake(WorkbookIntake detected){
+   choices.Clear();intake=detected;sheets=detected.Sheets;gvSheet=detected.TeacherSheet;hsSheet=detected.ClassSheet;
+   scopeTeachers=string.Join(',',detected.TeacherIds);scopeClasses=string.Join(',',detected.ClassIds);scopeWeeks=string.Join(',',detected.Weeks);
+ }
+
+ async Task Pick(InputFileChangeEventArgs e){
+  if(!canImport || busy)return;
+  var file=e.File;
+  original=null;intake=null;failedImport=null;sheets=[];identities.Clear();
+  scopeTeachers=scopeClasses=scopeWeeks=gvSheet=hsSheet="";
+  mappingConfirmed=false;coverageConfirmed=false;notice="";importError="";
+  sourceFilename=Path.GetFileName(file.Name);busy=true;readingFile=true;filePercent=0;
+  importPhase="Đang nhận tệp Excel…";
+  try{
+   if(!sourceFilename.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase))
+    throw new InvalidDataException("Hãy mở tệp trong Excel, lưu thành .xlsx rồi chọn lại.");
+   if(file.Size<=0 || file.Size>ContestOptions.MaxUploadBytes)
+    throw new InvalidDataException("Chọn một tệp Excel có dữ liệu, tối đa 8 MiB.");
+   await Resources.Require(await User(),Feature.Import);
+   await using var stream=file.OpenReadStream(ContestOptions.MaxUploadBytes,lifetime.Token);
+   using var contents=new MemoryStream();
+   var buffer=new byte[64*1024];
+   int count;
+   while((count=await stream.ReadAsync(buffer,lifetime.Token))>0){
+    contents.Write(buffer,0,count);
+    var percent=(int)Math.Min(100,contents.Length*100/file.Size);
+    if(percent>=filePercent+10){filePercent=percent;StateHasChanged();}
+   }
+   if(contents.Length!=file.Size)throw new IOException();
+   readingFile=false;importPhase="Đang đọc bảng giáo viên và bảng lớp…";
+   StateHasChanged();await Task.Yield();
+   var bytes=contents.ToArray();
+   var detected=TimetableIntake.Inspect(bytes,sourceFilename);
+   if(detected.Sheets.Length==0)throw new InvalidDataException("Tệp chưa có bảng dữ liệu. Kiểm tra lại trong Excel rồi chọn lại.");
+   SetIntake(detected);gvColumns=Fields();hsColumns=Fields();original=bytes;
+  }catch(OperationCanceledException) when(lifetime.IsCancellationRequested){}
+   catch(AccessDeniedException){await LoadSchoolSchedule();if(canImport)importError="Phiên đăng nhập hoặc quyền nhập lịch đã thay đổi. Tải lại trang để kiểm tra.";}
+   catch(InvalidDataException ex){importError="Kiểm tra tệp .xlsx trong Excel. "+ex.Message;}
+   catch(IOException){importError="Đọc tệp bị gián đoạn. Giữ cửa sổ chạy localhost mở rồi chọn lại tệp.";}
+   catch(Exception ex){
+    Logger.LogWarning("Excel preview failed ({ErrorType})",ex.GetType().Name);
+    importError="Chưa đọc được nội dung tệp. Mở tệp trong Excel, lưu một bản .xlsx rồi chọn lại.";
+   }
+  finally{
+   busy=false;readingFile=false;importPhase="";
+   // A fresh input raises a new change event even when the retry uses the same file.
+   fileInputVersion++;
+  }
+ }
+ async Task Import(){
+  if(!canImport || original==null || intake==null || busy || PendingImport.Length>0)return;
+  busy=true;importError="";importPhase="Đang đối chiếu hai bảng và lưu lịch…";notice="";
+  try{
+   var map=new ImportMapping(new(gvSheet,new(gvColumns)),new(hsSheet,new(hsColumns)),new(Codes(scopeTeachers),Codes(scopeClasses),Weeks(scopeWeeks),coverageConfirmed),mappingConfirmed){
+    Layout=intake.IsMatrix?MatrixTimetableImport.Version:"rows",
+    DayDecisions=choices.Count==0?null:new(choices),
+    IdentityDecisions=identities.Select(d=>new IdentityDecision(d.Sheet,d.Cell,d.Source,d.Target,d.Confirmed)).ToArray()
+   };
+   var attempt=await Pipeline.Import(await User(),original,sourceFilename,map);
+   if(attempt.Data.Ready){
+    SetActive(attempt);ResetSelection();focusOverview=true;notice="Đã nhập lịch. Chọn giáo viên để lập nguyện vọng.";
+   }else{
+    failedImport=attempt;
+    notice=imported==null?"Tệp nhập có lỗi. Xem các ô cần đối chiếu bên dưới.":"Tệp mới có lỗi. Bàn làm việc vẫn dùng lịch đã xác nhận.";
+   }
+  }catch(AccessDeniedException){await LoadSchoolSchedule();if(canImport)importError="Phiên đăng nhập hoặc quyền nhập lịch đã thay đổi. Tải lại trang để kiểm tra.";}
+   catch(Exception ex){
+    Logger.LogWarning("Timetable import failed ({ErrorType})",ex.GetType().Name);
+    importError=ex is InvalidDataException ? ex.Message : "Chưa lưu được lịch. Kiểm tra cửa sổ chạy app và dung lượng trống trên PC rồi bấm nhập lại.";
+   }
+  finally{busy=false;importPhase="";}
+ }
+ async Task PolicyObserved(){
+  var version=imported;
+  if(version==null)return;
+  try{
+   var current=await Pipeline.Load(await User(),version.Id);
+   if(imported==version && current.Revision!=version.Revision){
+    SetActive(current);notice="Đã cập nhật quy tắc. Chọn giáo viên và xác nhận nguyện vọng.";
+   }
+  }catch when(!lifetime.IsCancellationRequested){await LoadSchoolSchedule(changed:true);}
+ }
+ async Task Accepted(ConfirmedCommand? value){
+  if(value!=null && (imported==null || value.Draft.DatasetVersion.DatasetId!=imported.Id || value.Draft.DatasetVersion.Revision!=imported.Revision)){
+   command=null;await LoadSchoolSchedule(changed:true);return;
+  }
+  command=value;
+ }
+ async Task CommandChanged(){
+  command=null;
+  if(imported==null)return;
+  try{await Resources.ValidateInput(await User(),imported.Revision,imported.Id);}
+  catch when(!lifetime.IsCancellationRequested){await LoadSchoolSchedule(changed:true);}
+ }
+ Task CommandBusy(bool value){busy=value;running=false;return Task.CompletedTask;}
+ Task SearchBusy(bool value){busy=value;running=value;return Task.CompletedTask;}
+ static string Safe(Exception e)=>e is AccessDeniedException or InvalidDataException or Tkb.Engine.EngineInputException?e.Message:"Chưa hoàn tất thao tác. Kiểm tra định dạng, quyền và cấu hình; không có kết quả nào được xác nhận.";
+ static string EngineLabel(string e)=>e=="RULES_AND_AI_SCHEMA_CHECK"?"Bộ hiểu cục bộ + kiểm tra schema AI":"Bộ hiểu cục bộ (không có lời gọi AI)";
+ static string FieldLabel(string f)=>f switch{"LessonKey"=>"Mã tiết nguồn *","TeacherId"=>"Mã giáo viên *","ClassId"=>"Mã lớp *","SubjectId"=>"Mã môn *","Week"=>"Tuần *","Day"=>"Thứ (2–7) *","Session"=>"Buổi *","Period"=>"Tiết (1–5) *","Locked"=>"Tiết khóa (0/1) *","TeacherName"=>"Tên giáo viên","ClassName"=>"Tên lớp","SubjectName"=>"Tên môn",_=>"Mã phòng"};
+ public void Dispose(){lifetime.Cancel();original=null;}
+}
